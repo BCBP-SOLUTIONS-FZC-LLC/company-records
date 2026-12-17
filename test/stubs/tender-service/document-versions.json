@@ -37,6 +37,65 @@
       }
     },
     {
+      "name": "tender-service: a version of the vendor_prequalification purpose in quarantine",
+      "priority": 2,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/00000000-0000-4000-8000-0000000c0001"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "id": "00000000-0000-4000-8000-0000000c0001",
+          "tenant_purpose": "vendor_prequalification",
+          "name": "Quarantined certificate",
+          "media_type": "application/pdf",
+          "size_bytes": 1024,
+          "content_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+          "ingest_state": "quarantined",
+          "deleted": false,
+          "received_at": "2026-12-01T09:30:00Z"
+        }
+      }
+    },
+    {
+      "name": "tender-service: the document service is down for this version",
+      "priority": 2,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/00000000-0000-4000-8000-0000000d0001"
+      },
+      "response": {
+        "status": 503,
+        "headers": { "Content-Type": "application/problem+json" },
+        "jsonBody": { "type": "about:blank", "title": "Service Unavailable", "status": 503, "errorCode": "SERVICE_UNAVAILABLE" }
+      }
+    },
+    {
+      "name": "tender-service: a version whose id starts 0000000b is a vendor prequalification document",
+      "priority": 3,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/00000000-0000-4000-8000-0000000b[0-9a-f]{4}"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "id": "{{request.pathSegments.[6]}}",
+          "tenant_purpose": "vendor_prequalification",
+          "name": "Trade licence",
+          "media_type": "application/pdf",
+          "size_bytes": 1024,
+          "content_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+          "ingest_state": "indexed",
+          "deleted": false,
+          "received_at": "2026-12-01T09:30:00Z"
+        }
+      }
+    },
+    {
       "name": "tender-service: any other tenant-level version exists and may be named",
       "priority": 5,
       "request": {

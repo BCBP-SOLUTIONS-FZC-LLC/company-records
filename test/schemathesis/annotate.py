@@ -45,6 +45,34 @@ REASONS = {
         "schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid "
         "create body, as it does for a name of spaces only (LLD §3.2)."
     ),
+    ("GET /api/v1/trades", "positive_data_acceptance", "400"): (
+        "The cursor query parameter of the trade list is an opaque string in the spec with no pattern; the code "
+        "answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
+    ),
+    ("GET /api/v1/vendors", "positive_data_acceptance", "400"): (
+        "The cursor query parameter of the vendor list is an opaque string in the spec with no pattern; the code "
+        "answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
+    ),
+    ("POST /api/v1/trades", "positive_data_acceptance", "400"): (
+        "A trade name of control characters or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.7, "
+        "§2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeCreate schema has no pattern that "
+        "excludes control characters, which neither the spec nor the LLD mentions."
+    ),
+    ("PATCH /api/v1/trades/{trade_id}", "positive_data_acceptance", "400"): (
+        "A trade name of control characters or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.7, "
+        "§2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeUpdate schema has no pattern that "
+        "excludes control characters, which neither the spec nor the LLD mentions."
+    ),
+    ("POST /api/v1/vendors", "positive_data_acceptance", "400"): (
+        "Two contacts of one vendor cannot share an email address ignoring case (LLD §4.7, as for a client); the "
+        "Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a "
+        "schema-valid create body, as it does for a name of spaces only or of control characters (LLD §3.4)."
+    ),
+    ("PATCH /api/v1/vendors/{vendor_id}", "positive_data_acceptance", "400"): (
+        "Two contacts of one vendor cannot share an email address ignoring case (LLD §4.7, as for a client); the "
+        "Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a "
+        "schema-valid body, as it does for a name of spaces only or of control characters (LLD §3.4)."
+    ),
 }
 
 

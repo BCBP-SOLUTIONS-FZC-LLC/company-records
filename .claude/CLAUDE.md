@@ -4,7 +4,7 @@
 
 `company-records` is the Go service that holds a tenant's clients, vendors and company content library: versioned library items, contact privacy and the expiry work list. It announces every change on `companyrecords.events` through the platform-events outbox, writes its own audit trail through platform-audit, and answers the Tender Service's mesh-only calls. Its design is the Company Records Service LLD in `docs/lld/company_records_service.md`.
 
-The skeleton is built (configuration, schema, idempotency, outbox relay, audit delivery, key service client, router and identity, three binaries). The business routes are not: every operation of `api/openapi.yaml` is in `NotBuilt` in `internal/adapter/inbound/http/routes.go` until its route is registered.
+The skeleton is built (configuration, schema, idempotency, outbox relay, audit delivery, key service client, router and identity, three binaries). The client register, the trade list and the vendor register are built. The other operations of `api/openapi.yaml` are in `NotBuilt` in `internal/adapter/inbound/http/routes.go` until their route is registered.
 
 ## Getting Started
 

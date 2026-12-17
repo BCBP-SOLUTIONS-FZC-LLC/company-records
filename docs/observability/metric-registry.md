@@ -50,7 +50,7 @@ The service defines none.
 | `..._peer_unmapped_errors_total` | counter | `dependency`, `code` | Peer name and the status or code no mapping covers | Peer answers that no mapping covers | yes |
 | `..._erasure_key_missing_total` | counter | - | - | Decryptions that found the tenant's key absent | yes |
 | `..._catalog_code_missing_total` | counter | `code` | `TENDER_BD`, `PROCUREMENT`, `CONTRACTS` | Department codes the Catalog no longer knows | yes |
-| `..._document_check_refusals_total` | counter | `reason` | The refusal reasons of the document check (LLD §4.8) | Document checks that refused a version; no route calls it yet | yes |
+| `..._document_check_refusals_total` | counter | `reason` | The refusal reasons of the document check (LLD §4.8) | Document checks that refused a version; the vendor routes call it for a newly named prequalification document | yes |
 | `..._idempotency_outcomes_total` | counter | `result` | `new`, `replay`, `takeover`, `reused`, `in_flight` | Idempotency key outcomes | yes |
 | `..._contact_hash_stale_tenants` | gauge | - | - | Tenants still behind the latest key version after the re-hash run | yes |
 | `..._job_last_success_timestamp_seconds` | gauge | - | - | Time of the last run that finished every item | yes |

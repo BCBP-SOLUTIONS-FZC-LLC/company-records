@@ -13,6 +13,26 @@
       "reason": "The cursor query parameter is an opaque string in the spec with no pattern; the code answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
     },
     {
+      "id": "b9abf6",
+      "operation": "GET /api/v1/trades",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "400",
+      "first_seen": "2026-12-17",
+      "last_seen": "2026-12-17",
+      "reason": "The cursor query parameter of the trade list is an opaque string in the spec with no pattern; the code answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
+    },
+    {
+      "id": "d5d1f8",
+      "operation": "GET /api/v1/vendors",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "400",
+      "first_seen": "2026-12-17",
+      "last_seen": "2026-12-17",
+      "reason": "The cursor query parameter of the vendor list is an opaque string in the spec with no pattern; the code answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
+    },
+    {
       "id": "fc1c77",
       "operation": "PATCH /api/v1/clients/{client_id}",
       "check": "positive_data_acceptance",
@@ -33,6 +53,26 @@
       "reason": "The PackagingRules schema bounds lengths and patterns, but not the characters a file system refuses in a folder or file name template (LLD §2.1 item 3); the code answers 422 PACKAGING_RULES_INVALID for such a body."
     },
     {
+      "id": "eeb8eb",
+      "operation": "PATCH /api/v1/trades/{trade_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "400",
+      "first_seen": "2026-12-17",
+      "last_seen": "2026-12-17",
+      "reason": "A trade name of control characters or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.7, §2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeUpdate schema has no pattern that excludes control characters, which neither the spec nor the LLD mentions."
+    },
+    {
+      "id": "be2e11",
+      "operation": "PATCH /api/v1/vendors/{vendor_id}",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "400",
+      "first_seen": "2026-12-17",
+      "last_seen": "2026-12-17",
+      "reason": "Two contacts of one vendor cannot share an email address ignoring case (LLD §4.7, as for a client); the Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid body, as it does for a name of spaces only or of control characters (LLD §3.4)."
+    },
+    {
       "id": "b1cc67",
       "operation": "POST /api/v1/clients",
       "check": "positive_data_acceptance",
@@ -51,6 +91,26 @@
       "first_seen": "2026-12-17",
       "last_seen": "2026-12-17",
       "reason": "The PackagingRules schema leaves out limits the Tender Service's schema holds, such as the 1 to 200 characters of a required form title and the characters a file system refuses in a folder name (LLD §2.1 item 3); the code answers 422 PACKAGING_RULES_INVALID for a create body that breaks them."
+    },
+    {
+      "id": "fde52e",
+      "operation": "POST /api/v1/trades",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "400",
+      "first_seen": "2026-12-17",
+      "last_seen": "2026-12-17",
+      "reason": "A trade name of control characters or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.7, §2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeCreate schema has no pattern that excludes control characters, which neither the spec nor the LLD mentions."
+    },
+    {
+      "id": "9d0b1b",
+      "operation": "POST /api/v1/vendors",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "400",
+      "first_seen": "2026-12-17",
+      "last_seen": "2026-12-17",
+      "reason": "Two contacts of one vendor cannot share an email address ignoring case (LLD §4.7, as for a client); the Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid create body, as it does for a name of spaces only or of control characters (LLD §3.4)."
     }
   ]
 }
