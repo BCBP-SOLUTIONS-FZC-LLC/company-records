@@ -51,7 +51,7 @@ func TestEveryOperationIsRoutedOrNotBuiltYet(t *testing.T) {
 	require.NoError(t, err)
 
 	routed := map[string]bool{}
-	built := BuiltRoutes(Services{Clients: &fakeClients{}, Trades: &fakeTrades{}})
+	built := BuiltRoutes(Services{Clients: &fakeClients{}, Trades: &fakeTrades{}, Vendors: &fakeVendors{}})
 	for _, r := range built.User {
 		routed[SpecOperation(UserPrefix, r)] = true
 	}

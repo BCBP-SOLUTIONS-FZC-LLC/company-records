@@ -49,6 +49,17 @@ sql:
         sql_package: pgx/v5
         emit_db_tags: true
         emit_empty_slices: true
+  - name: vendor
+    engine: postgresql
+    schema: db/migrations
+    queries: db/queries/vendor
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/adapter/outbound/postgres/vendors/sqlcgen
+        sql_package: pgx/v5
+        emit_db_tags: true
+        emit_empty_slices: true
   - name: contact
     engine: postgresql
     schema: db/migrations

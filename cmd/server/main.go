@@ -23,11 +23,14 @@ import (
 	pgidem "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/idempotency"
 	pgstate "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/state"
 	pgtrade "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/trade"
+	pgvendor "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/vendors"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/tender"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/transit"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/config"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/clients"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/trades"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/vendors"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/write"
 )
 
@@ -152,6 +155,12 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 		Run: runner, Store: pgtrade.NewStore(p.app), Epoch: pgstate.NewStore(p.app), Audit: audittrail.New(enq),
 		Departments: departments, Clock: clock,
 	})
+	vendorService := vendors.New(vendors.Deps{
+		Run: runner, Store: pgvendor.NewStore(p.app), Trades: pgtrade.NewStore(p.app), Contacts: pgcontact.NewStore(),
+		Epoch: pgstate.NewStore(p.app), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys,
+		Documents:   tender.NewDocuments(peer.New("tender-service", cfg.Peers["TENDER"].BaseURL, nil, withM), cfg.Peers["TENDER"].Timeout).WithMetrics(m),
+		Departments: departments, Clock: clock,
+	})
 	router, err := httpadapter.NewRouter(httpadapter.Config{
 		Gin:             boot.GinConfig(cfg, log),
 		AppEnv:          cfg.Process.AppEnv,
@@ -163,7 +172,7 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 			{Name: "catalog", Ping: httpadapter.PingFunc(peerProbe(catalogPeer))},
 			{Name: "tender", Ping: httpadapter.PingFunc(peerProbe(tenderPeer))},
 		},
-		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService, Trades: tradeService}),
+		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService, Trades: tradeService, Vendors: vendorService}),
 		FreshAuthMaxAge: cfg.Process.FreshAuthMaxAge,
 		Log:             log,
 		Metrics:         m,

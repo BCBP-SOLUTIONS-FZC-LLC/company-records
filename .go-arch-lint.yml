@@ -39,6 +39,10 @@ components:
     in: internal/adapter/outbound/transit
   catalog:
     in: internal/adapter/outbound/catalog
+  pg_vendor:
+    in:
+      - internal/adapter/outbound/postgres/vendors
+      - internal/adapter/outbound/postgres/vendors/sqlcgen
   tender:
     in: internal/adapter/outbound/tender
   eventbus:
@@ -155,6 +159,12 @@ deps:
     mayDependOn:
       - pg
       - pg_trade
+      - port
+  pg_vendor:
+    anyVendorDeps: true
+    mayDependOn:
+      - pg
+      - pg_vendor
       - port
   pg_contact:
     anyVendorDeps: true

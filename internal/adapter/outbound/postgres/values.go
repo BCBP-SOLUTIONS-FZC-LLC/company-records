@@ -21,6 +21,9 @@ func TextPtr(t pgtype.Text) *string {
 	return &t.String
 }
 
+// Ciphertext is the sealed object of a record, absent when the record holds none.
+func Ciphertext(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
+
 // Stamp is an optional instant as the driver takes it.
 func Stamp(t *time.Time) pgtype.Timestamptz {
 	if t == nil {
