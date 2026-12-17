@@ -108,7 +108,7 @@ jsonpath "$.erp_reference" == null
 jsonpath "$.prequalified_until" == null
 jsonpath "$.trades" count == 0
 jsonpath "$.contacts" count == 0
-jsonpath "$.notes" not exists
+jsonpath "$.notes" == null
 jsonpath "$.record_version" == 4
 
 # An edit that changes nothing answers 200 and leaves the version where it was, even when the body repeats a field.

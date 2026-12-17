@@ -130,7 +130,7 @@ jsonpath "$.client_approvals" isEmpty
 jsonpath "$.prequalified_until" == null
 jsonpath "$.prequalification_document_ids" count == 0
 jsonpath "$.contacts" count == 0
-jsonpath "$.notes" not exists
+jsonpath "$.notes" == null
 jsonpath "$.record_version" == 1
 
 # A name taken by another vendor of the tenant is refused, ignoring case. Another tenant may use it.

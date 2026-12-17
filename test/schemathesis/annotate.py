@@ -54,14 +54,12 @@ REASONS = {
         "answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
     ),
     ("POST /api/v1/trades", "positive_data_acceptance", "400"): (
-        "A trade name of control characters or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.7, "
-        "§2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeCreate schema has no pattern that "
-        "excludes control characters, which neither the spec nor the LLD mentions."
+        "A trade name with a control character or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.2; "
+        "§2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeCreate schema has no pattern for either."
     ),
     ("PATCH /api/v1/trades/{trade_id}", "positive_data_acceptance", "400"): (
-        "A trade name of control characters or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.7, "
-        "§2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeUpdate schema has no pattern that "
-        "excludes control characters, which neither the spec nor the LLD mentions."
+        "A trade name with a control character or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.2; "
+        "§2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeUpdate schema has no pattern for either."
     ),
     ("POST /api/v1/vendors", "positive_data_acceptance", "400"): (
         "Two contacts of one vendor cannot share an email address ignoring case (LLD §4.7, as for a client); the "

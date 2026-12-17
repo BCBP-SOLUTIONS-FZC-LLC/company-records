@@ -155,7 +155,8 @@ func TestAVendorWithAnEmptyObjectShowsEmptyContactsToAReader(t *testing.T) {
 	got := vendorEngine(svc).call("GET", vendorsPath+"/"+vendorRow.String(), "")
 
 	assert.Equal(t, []any{}, got.body["contacts"])
-	assert.NotContains(t, got.body, "notes")
+	assert.Contains(t, got.body, "notes", "a reader of notes sees that there are none")
+	assert.Nil(t, got.body["notes"])
 }
 
 func TestVendorCreateRepeatAnswers201WithTheReplayHeader(t *testing.T) {

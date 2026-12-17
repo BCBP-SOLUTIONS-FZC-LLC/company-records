@@ -341,7 +341,7 @@ func (s *Service) check(ctx context.Context, tenantID uuid.UUID, have []vendor.T
 }
 
 // lockTrades holds a shared lock on each newly named trade until the transaction ends, so a retirement waits for the
-// vendor write or the vendor write sees the retirement (LLD §7.4). It returns the vendor's trades by name.
+// vendor write or the vendor write sees the retirement (LLD §2.5 item 7). It returns the vendor's trades by name.
 func (s *Service) lockTrades(ctx context.Context, tenantID uuid.UUID, have []vendor.TradeRef, want []uuid.UUID) ([]vendor.TradeRef, error) {
 	var found []trade.Trade
 	if added := vendor.NewTrades(have, want); len(added) > 0 {

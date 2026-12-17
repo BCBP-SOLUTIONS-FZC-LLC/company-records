@@ -60,7 +60,7 @@
       "signature": "400",
       "first_seen": "2026-12-17",
       "last_seen": "2026-12-17",
-      "reason": "A trade name of control characters or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.7, §2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeUpdate schema has no pattern that excludes control characters, which neither the spec nor the LLD mentions."
+      "reason": "A trade name with a control character or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.2; §2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeUpdate schema has no pattern for either."
     },
     {
       "id": "be2e11",
@@ -100,7 +100,7 @@
       "signature": "400",
       "first_seen": "2026-12-17",
       "last_seen": "2026-12-17",
-      "reason": "A trade name of control characters or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.7, §2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeCreate schema has no pattern that excludes control characters, which neither the spec nor the LLD mentions."
+      "reason": "A trade name with a control character or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.2; §2.8 item 2: a name is trimmed and 1 to 100 characters); the TradeCreate schema has no pattern for either."
     },
     {
       "id": "9d0b1b",

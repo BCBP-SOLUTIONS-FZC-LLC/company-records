@@ -50,7 +50,8 @@ type vendorTradeBody struct {
 	Retired bool      `json:"retired"`
 }
 
-// vendorBody is the Vendor schema. Contacts and notes are left out for a caller who does not read them.
+// vendorBody is the Vendor schema. Contacts and notes are left out for a caller who does not read them; a reader of a
+// vendor without notes gets null, which the second pointer carries.
 type vendorBody struct {
 	ID                          uuid.UUID          `json:"id"`
 	Name                        string             `json:"name"`
@@ -60,7 +61,7 @@ type vendorBody struct {
 	PrequalifiedUntil           *string            `json:"prequalified_until"`
 	PrequalificationDocumentIDs []uuid.UUID        `json:"prequalification_document_ids"`
 	Contacts                    *[]contact.Contact `json:"contacts,omitempty"`
-	Notes                       *string            `json:"notes,omitempty"`
+	Notes                       **string           `json:"notes,omitempty"`
 	ArchivedAt                  *time.Time         `json:"archived_at"`
 	RecordVersion               int64              `json:"record_version"`
 	CreatedAt                   time.Time          `json:"created_at"`
@@ -87,7 +88,7 @@ func bodyOfVendor(v vendor.Vendor, held *vendor.Protected) vendorBody {
 		if contacts == nil {
 			contacts = []contact.Contact{}
 		}
-		b.Contacts, b.Notes = &contacts, held.Notes
+		b.Contacts, b.Notes = &contacts, &held.Notes
 	}
 	return b
 }
@@ -280,8 +281,6 @@ func checkDate(f vendor.Fields) *errcode.FieldError {
 	return nil
 }
 
-// vendorListQuery reads the query of the list: its filters, its page size and its cursor. approval needs client_id
-// (LLD §4.7 item 3).
 // queryUUID reads an optional id of the format the spec states, 36 characters with hyphens; the parser alone also takes
 // braces, a URN prefix and 32 digits.
 func queryUUID(c *gin.Context, name string, bad *[]*errcode.FieldError) *uuid.UUID {
@@ -297,6 +296,7 @@ func queryUUID(c *gin.Context, name string, bad *[]*errcode.FieldError) *uuid.UU
 	return &id
 }
 
+// vendorListQuery reads the query of the list. approval needs client_id (LLD §4.7 item 3).
 func vendorListQuery(c *gin.Context) (vendor.ListQuery, error) {
 	var bad []*errcode.FieldError
 	q := vendor.ListQuery{Prefix: c.Query("name_prefix"), Approval: c.Query("approval")}
