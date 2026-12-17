@@ -458,7 +458,7 @@ Every write runs in one transaction that changes the record, enqueues its event 
 1. `contacts` and `notes` are returned to a Procurement user and a Tenant Admin, and left out for every other caller. The list leaves them out for every caller. A caller who reads them gets an empty list and a null when the vendor has none.
 2. A `client_approvals` key that names no client of the tenant, one that is not a UUID included, answers `422 CLIENT_REFERENCE_INVALID`.
 3. `approval` filters with `client_id` only; `approval` alone answers `400 VALIDATION_FAILED`, and `client_id` alone lists the vendors that hold any status for that client.
-4. A `trade_ids` entry that names no trade of the tenant, or newly names a retired one, answers `422 TRADE_REFERENCE_INVALID`. `trade_id` in the query finds the vendors that name the trade, retired or in use. An id repeated in `trade_ids` or `prequalification_document_ids` counts once.
+4. A `trade_ids` entry that names no trade of the tenant, or newly names a retired one, answers `422 TRADE_REFERENCE_INVALID`. `trade_id` in the query finds the vendors that name the trade, retired or in use. An id repeated in `trade_ids` or `prequalification_document_ids` is kept once; the limits of the two lists count the entries of the body.
 5. Two contacts of one vendor cannot share an email address ignoring case.
 
 The trade list (§2.8):
@@ -650,7 +650,7 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 | Dependency | Failure | Behaviour |
 | :--- | :--- | :--- |
 | PostgreSQL | Down or a statement timeout (5 s) | `503 SERVICE_UNAVAILABLE`; readiness fails after 2 consecutive probe failures. |
-| OpenBao | Down or a timeout (`TRANSIT_TIMEOUT`, default 2 s), one retry | A read that would decrypt answers `503 ENCRYPTION_UNAVAILABLE`; a read that decrypts nothing (a list, a record for a member without contact rights) still answers. A write that encrypts, a match and a privacy request answer `503 ENCRYPTION_UNAVAILABLE`. |
+| OpenBao | Down or a timeout (`TRANSIT_TIMEOUT`, default 2 s), one retry | A read that would decrypt answers `503 ENCRYPTION_UNAVAILABLE`; a read that decrypts nothing (a list, a record for a member without contact rights) still answers. A write that encrypts, a match and a privacy request answer `503 ENCRYPTION_UNAVAILABLE`, and so does an edit, an archive or a restore of a client or a vendor that holds an encrypted object, because its answer shows the object. |
 | Tender Service document read | `503`, 1 s timeout, one retry | `503 DOCUMENT_CHECK_UNAVAILABLE`, nothing written. |
 | Tender Service document read | `401` or `403` | `503 DOCUMENT_CHECK_UNAVAILABLE`; counted on `peer_unmapped_errors_total`, which pages. |
 | Catalog | Down | Cached ids are served for 24 hours past expiry. With no id at all, a route that needs Tender/BD, Procurement or Contracts membership, to allow the call or to decide whether a client's or vendor's contacts are shown, answers `503 DEPARTMENTS_UNAVAILABLE`. A caller whose tenant role already decides it needs no department read. A list shows no contact and needs none. A code the Catalog no longer knows is counted on `catalog_code_missing_total`, which opens a ticket. |
