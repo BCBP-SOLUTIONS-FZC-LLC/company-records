@@ -380,7 +380,7 @@ func listQuery(c *gin.Context) (client.ListQuery, error) {
 		return q, err
 	}
 	if raw := c.Query("cursor"); raw != "" {
-		after, ok := decodeCursor(raw)
+		after, ok := decodeCursor[client.Position](raw)
 		if !ok {
 			return q, errcode.New(errcode.InvalidCursor, "")
 		}
@@ -395,19 +395,26 @@ type cursor struct {
 	ID      uuid.UUID `json:"i"`
 }
 
-func encodeCursor(p client.Position) string {
-	raw, _ := json.Marshal(cursor{NameKey: p.NameKey, ID: p.ID})
+// position is the shape of the position type of every name-ordered list.
+type position = struct {
+	NameKey string
+	ID      uuid.UUID
+}
+
+func encodeCursor[P ~position](p P) string {
+	pos := position(p)
+	raw, _ := json.Marshal(cursor{NameKey: pos.NameKey, ID: pos.ID})
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-func decodeCursor(s string) (client.Position, bool) {
+func decodeCursor[P ~position](s string) (P, bool) {
 	raw, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil || len(s) > maxCursor {
-		return client.Position{}, false
+		return P{}, false
 	}
 	var cur cursor
 	if err := DecodeJSON(raw, &cur); err != nil || cur.ID == uuid.Nil {
-		return client.Position{}, false
+		return P{}, false
 	}
-	return client.Position{NameKey: cur.NameKey, ID: cur.ID}, true
+	return P(position{NameKey: cur.NameKey, ID: cur.ID}), true
 }

@@ -22,10 +22,12 @@ import (
 	pgcontact "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/contact"
 	pgidem "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/idempotency"
 	pgstate "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/state"
+	pgtrade "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/trade"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/transit"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/config"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/clients"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/trades"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/write"
 )
 
@@ -140,10 +142,15 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 	tenderPeer := peer.New("tender", cfg.Peers["TENDER"].BaseURL, nil, withM)
 	clock := systemClock{}
 	runner := write.NewRunner(postgres.NewTransactor(p.app, m), pgidem.NewStore(p.app, clock), clock).WithMetrics(m)
+	departments := catalog.NewDepartments(catalogPeer, cfg.Peers["CATALOG"].Timeout).WithMetrics(m)
 	clientService := clients.New(clients.Deps{
 		Run: runner, Store: pgclient.NewStore(p.app), Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(p.app),
 		Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys,
-		Departments: catalog.NewDepartments(catalogPeer, cfg.Peers["CATALOG"].Timeout).WithMetrics(m), Clock: clock,
+		Departments: departments, Clock: clock,
+	})
+	tradeService := trades.New(trades.Deps{
+		Run: runner, Store: pgtrade.NewStore(p.app), Epoch: pgstate.NewStore(p.app), Audit: audittrail.New(enq),
+		Departments: departments, Clock: clock,
 	})
 	router, err := httpadapter.NewRouter(httpadapter.Config{
 		Gin:             boot.GinConfig(cfg, log),
@@ -156,7 +163,7 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 			{Name: "catalog", Ping: httpadapter.PingFunc(peerProbe(catalogPeer))},
 			{Name: "tender", Ping: httpadapter.PingFunc(peerProbe(tenderPeer))},
 		},
-		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService}),
+		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService, Trades: tradeService}),
 		FreshAuthMaxAge: cfg.Process.FreshAuthMaxAge,
 		Log:             log,
 		Metrics:         m,

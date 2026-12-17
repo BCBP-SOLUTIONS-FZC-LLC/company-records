@@ -56,6 +56,25 @@ func (s SystemDepartments) ReadsClientContacts(id identity.Identity) bool {
 	return ReadsClientContactsByRole(id) || s.IsTenderBD(id) || s.IsContracts(id)
 }
 
+// MaintainsTradesByRole is the part of the trade maintainers a role decides, with no department read (LLD §7.3).
+func MaintainsTradesByRole(id identity.Identity) bool { return id.IsTenantAdmin() }
+
+// MaintainsTrades: a Procurement approver or a Tenant Admin changes the trade list (LLD §2.8 item 1).
+func (s SystemDepartments) MaintainsTrades(id identity.Identity) bool {
+	return MaintainsTradesByRole(id) || s.IsProcurementApprover(id)
+}
+
+// MaintainsVendors: a Procurement user at any level changes the vendor register. No role does (LLD §4.7).
+func (s SystemDepartments) MaintainsVendors(id identity.Identity) bool { return s.IsProcurement(id) }
+
+// ReadsVendorContactsByRole is the part of the vendor contact readers a role decides, with no department read.
+func ReadsVendorContactsByRole(id identity.Identity) bool { return id.IsTenantAdmin() }
+
+// ReadsVendorContacts: a Procurement user and a Tenant Admin read a vendor's contacts and notes (LLD §4.7 item 1).
+func (s SystemDepartments) ReadsVendorContacts(id identity.Identity) bool {
+	return ReadsVendorContactsByRole(id) || s.IsProcurement(id)
+}
+
 func IsTenderAdmin(id identity.Identity) bool { return id.IsTenderAdmin() }
 
 func IsTenantAdmin(id identity.Identity) bool { return id.IsTenantAdmin() }

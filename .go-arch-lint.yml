@@ -55,6 +55,10 @@ components:
     in:
       - internal/adapter/outbound/postgres/client
       - internal/adapter/outbound/postgres/client/sqlcgen
+  pg_trade:
+    in:
+      - internal/adapter/outbound/postgres/trade
+      - internal/adapter/outbound/postgres/trade/sqlcgen
   pg_contact:
     in:
       - internal/adapter/outbound/postgres/contact
@@ -138,6 +142,12 @@ deps:
     mayDependOn:
       - pg
       - pg_client
+      - port
+  pg_trade:
+    anyVendorDeps: true
+    mayDependOn:
+      - pg
+      - pg_trade
       - port
   pg_contact:
     anyVendorDeps: true

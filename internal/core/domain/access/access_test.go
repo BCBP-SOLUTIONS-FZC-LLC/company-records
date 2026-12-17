@@ -82,6 +82,47 @@ func TestClientContactsAreReadByTenderBDContractsAndBothAdmins(t *testing.T) {
 	assert.False(t, ReadsClientContactsByRole(member(sys.Contracts)))
 }
 
+func TestTradeMaintainersAreProcurementApproversAndTheTenantAdmin(t *testing.T) {
+	sys := SystemDepartments{Procurement: uuid.New(), TenderBD: uuid.New()}
+	at := func(dept uuid.UUID, l identity.Level) identity.Identity {
+		return identity.Identity{Departments: map[uuid.UUID]identity.Level{dept: l}}
+	}
+
+	assert.True(t, sys.MaintainsTrades(at(sys.Procurement, identity.LevelApprover)))
+	assert.True(t, sys.MaintainsTrades(identity.Identity{Roles: []string{identity.RoleTenantOwner}}))
+	assert.False(t, sys.MaintainsTrades(at(sys.Procurement, identity.LevelReviewer)), "a Procurement user below approver reads the list only")
+	assert.False(t, sys.MaintainsTrades(at(sys.TenderBD, identity.LevelApprover)))
+	assert.False(t, sys.MaintainsTrades(identity.Identity{Roles: []string{identity.RoleTenderAdmin}}))
+	assert.True(t, MaintainsTradesByRole(identity.Identity{Roles: []string{identity.RoleTenantAdmin}}))
+	assert.False(t, MaintainsTradesByRole(at(sys.Procurement, identity.LevelApprover)))
+}
+
+func TestVendorWritersAreProcurementMembersAtAnyLevelAndNoAdmin(t *testing.T) {
+	sys := SystemDepartments{Procurement: uuid.New(), TenderBD: uuid.New()}
+	at := func(dept uuid.UUID, l identity.Level) identity.Identity {
+		return identity.Identity{Departments: map[uuid.UUID]identity.Level{dept: l}}
+	}
+
+	assert.True(t, sys.MaintainsVendors(at(sys.Procurement, identity.LevelPreparator)))
+	assert.True(t, sys.MaintainsVendors(at(sys.Procurement, identity.LevelApprover)))
+	assert.False(t, sys.MaintainsVendors(at(sys.TenderBD, identity.LevelApprover)))
+	assert.False(t, sys.MaintainsVendors(identity.Identity{Roles: []string{identity.RoleTenantAdmin}}), "a Tenant Admin does not write vendors")
+}
+
+func TestVendorContactsAreReadByProcurementAndTheTenantAdmin(t *testing.T) {
+	sys := SystemDepartments{Procurement: uuid.New(), Contracts: uuid.New()}
+	at := func(dept uuid.UUID) identity.Identity {
+		return identity.Identity{Departments: map[uuid.UUID]identity.Level{dept: identity.LevelPreparator}}
+	}
+
+	assert.True(t, sys.ReadsVendorContacts(at(sys.Procurement)))
+	assert.True(t, sys.ReadsVendorContacts(identity.Identity{Roles: []string{identity.RoleTenantOwner}}))
+	assert.False(t, sys.ReadsVendorContacts(at(sys.Contracts)))
+	assert.False(t, sys.ReadsVendorContacts(identity.Identity{Roles: []string{identity.RoleTenderAdmin}}))
+	assert.True(t, ReadsVendorContactsByRole(identity.Identity{Roles: []string{identity.RoleTenantAdmin}}))
+	assert.False(t, ReadsVendorContactsByRole(at(sys.Procurement)))
+}
+
 func TestAdminRoles(t *testing.T) {
 	assert.True(t, IsTenderAdmin(identity.Identity{Roles: []string{identity.RoleTenderAdmin}}))
 	assert.False(t, IsTenderAdmin(identity.Identity{Roles: []string{identity.RoleTenantAdmin}}))

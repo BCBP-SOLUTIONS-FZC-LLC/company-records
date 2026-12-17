@@ -81,11 +81,12 @@ func SpecOperation(prefix string, r Route) string {
 // Services are the services the built routes call. A group gets its field here when it is built.
 type Services struct {
 	Clients ClientService
+	Trades  TradeService
 }
 
 // BuiltRoutes is the route table the server registers. A route group is added here when it is built, and its
 // operations leave NotBuilt in the same change.
-func BuiltRoutes(s Services) Routes { return Join(ClientRoutes(s.Clients)) }
+func BuiltRoutes(s Services) Routes { return Join(ClientRoutes(s.Clients), TradeRoutes(s.Trades)) }
 
 // NotBuilt lists the operations of api/openapi.yaml that no route serves yet. The list only shrinks: the parity test
 // fails for an operation that is neither routed nor listed, and for one that is both.
@@ -96,11 +97,6 @@ var NotBuilt = []string{
 	"PATCH /api/v1/vendors/{vendor_id}",
 	"POST /api/v1/vendors/{vendor_id}/archive",
 	"POST /api/v1/vendors/{vendor_id}/restore",
-	"GET /api/v1/trades",
-	"POST /api/v1/trades",
-	"PATCH /api/v1/trades/{trade_id}",
-	"POST /api/v1/trades/{trade_id}/retire",
-	"POST /api/v1/trades/{trade_id}/restore",
 	"GET /api/v1/library/items",
 	"POST /api/v1/library/items",
 	"GET /api/v1/library/items/{item_id}",

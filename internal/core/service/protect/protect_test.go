@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	tenant = uuid.MustParse("00000000-0000-7000-8000-0000000000a1")
-	row    = uuid.MustParse("00000000-0000-7000-8000-0000000000b1")
-	boom   = errors.New("the key service failed")
+	tenant  = uuid.MustParse("00000000-0000-7000-8000-0000000000a1")
+	row     = uuid.MustParse("00000000-0000-7000-8000-0000000000b1")
+	errBoom = errors.New("the key service failed")
 )
 
 func TestSealEncryptsTheObjectThenHashesEachAddressUnderTheLatestKeyVersion(t *testing.T) {
@@ -48,16 +48,16 @@ func TestSealOfNothingCallsNoKeyService(t *testing.T) {
 func TestSealAnswersTheFailureOfEachKeyServiceCall(t *testing.T) {
 	for name, arrange := range map[string]func(*mocks.MockEncrypter){
 		"encrypt": func(c *mocks.MockEncrypter) {
-			c.EXPECT().Encrypt(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("", boom)
+			c.EXPECT().Encrypt(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("", errBoom)
 		},
 		"version": func(c *mocks.MockEncrypter) {
 			c.EXPECT().Encrypt(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("ct", nil)
-			c.EXPECT().LatestKeyVersion(gomock.Any(), gomock.Any()).Return(0, boom)
+			c.EXPECT().LatestKeyVersion(gomock.Any(), gomock.Any()).Return(0, errBoom)
 		},
 		"hash": func(c *mocks.MockEncrypter) {
 			c.EXPECT().Encrypt(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("ct", nil)
 			c.EXPECT().LatestKeyVersion(gomock.Any(), gomock.Any()).Return(1, nil)
-			c.EXPECT().Hash(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("", boom)
+			c.EXPECT().Hash(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("", errBoom)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -66,7 +66,7 @@ func TestSealAnswersTheFailureOfEachKeyServiceCall(t *testing.T) {
 
 			_, err := Seal(context.Background(), crypto, tenant, "vendor", row, []byte(`{}`), []string{"a@x.org"})
 
-			assert.ErrorIs(t, err, boom)
+			assert.ErrorIs(t, err, errBoom)
 		})
 	}
 }
@@ -90,7 +90,7 @@ func TestOpenRefusesWhatTheKeyServiceCannotGiveBack(t *testing.T) {
 		err   error
 		code  string
 	}{
-		"decrypt fails": {err: boom},
+		"decrypt fails": {err: errBoom},
 		"wrong count":   {plain: [][]byte{}, code: "INTERNAL_ERROR"},
 		"not an object": {plain: [][]byte{[]byte(`[1]`)}, code: "INTERNAL_ERROR"},
 	} {

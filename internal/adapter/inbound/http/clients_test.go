@@ -85,14 +85,17 @@ func (f *fakeClients) Restore(_ context.Context, id identity.Identity, clientID 
 	return f.result, f.err
 }
 
-func clientEngine(svc ClientService) *gin.Engine {
+func clientEngine(svc ClientService) *gin.Engine { return engineOf(ClientRoutes(svc)) }
+
+// engineOf serves the user routes of a group for a fixed caller.
+func engineOf(routes Routes) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		id := identity.Identity{TenantID: clientTenant, UserID: clientUser}
 		c.Request = c.Request.WithContext(identity.With(c.Request.Context(), id))
 	})
-	for _, rt := range ClientRoutes(svc).User {
+	for _, rt := range routes.User {
 		r.Handle(rt.Method, UserPrefix+rt.Path, rt.Handlers...)
 	}
 	return r
