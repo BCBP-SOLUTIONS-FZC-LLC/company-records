@@ -17,6 +17,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/idempotency"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/identity"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/protect"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/write"
 )
 
@@ -95,15 +96,15 @@ func (s *Service) Create(ctx context.Context, id identity.Identity, key *write.K
 	if err != nil {
 		return Result{}, err
 	}
-	c.Ciphertext = sealed.ciphertext
+	c.Ciphertext = sealed.Ciphertext
 	ch := client.Changes(client.Client{}, c, client.ProtectedChanges(client.Protected{}, held))
 
 	effect := func(ctx context.Context) (idempotency.Result, error) {
 		if err := s.d.Store.Insert(ctx, c); err != nil {
 			return idempotency.Result{}, err
 		}
-		if len(sealed.hashes) > 0 {
-			if err := s.d.Contacts.Replace(ctx, id.TenantID, port.KindClient, rowID, sealed.hashes); err != nil {
+		if len(sealed.Hashes) > 0 {
+			if err := s.d.Contacts.Replace(ctx, id.TenantID, port.KindClient, rowID, sealed.Hashes); err != nil {
 				return idempotency.Result{}, err
 			}
 		}
@@ -233,9 +234,9 @@ func (s *Service) change(ctx context.Context, id identity.Identity, clientID uui
 		if err != nil {
 			return Result{}, err
 		}
-		next.Ciphertext = sealed.ciphertext
+		next.Ciphertext = sealed.Ciphertext
 		if contacts {
-			lookup = sealed.hashes
+			lookup = sealed.Hashes
 		}
 	}
 	now := s.now()
@@ -326,31 +327,14 @@ func (s *Service) decide(ctx context.Context, id identity.Identity, byRole func(
 // open decrypts the object of a client, bound to its tenant, table and row id (LLD §6.2 item 2).
 func (s *Service) open(ctx context.Context, c client.Client) (client.Protected, error) {
 	var held client.Protected
-	if c.Ciphertext == "" {
-		return held, nil
-	}
-	plain, err := s.d.Crypto.Decrypt(ctx, c.TenantID, []port.Protected{{Table: client.Table, RowID: c.ID, Ciphertext: c.Ciphertext}})
-	if err != nil {
-		return held, err
-	}
-	if len(plain) != 1 {
-		return held, errcode.New(errcode.InternalError, "")
-	}
-	if err := json.Unmarshal(plain[0], &held); err != nil {
-		return held, errcode.Wrap(errcode.InternalError, "", err)
-	}
-	return held, nil
-}
-
-type object struct {
-	ciphertext string
-	hashes     []string
+	err := protect.Open(ctx, s.d.Crypto, c.TenantID, client.Table, c.ID, c.Ciphertext, &held)
+	return held, err
 }
 
 // seal encrypts the object as one and, when the contacts are written, hashes each address under the latest key
-// version. An object with nothing in it is not kept, and hashes is then empty but not nil.
-func (s *Service) seal(ctx context.Context, tenantID, rowID uuid.UUID, held client.Protected, hashContacts bool) (object, error) {
-	out := object{hashes: []string{}}
+// version. An object with nothing in it is not kept, and the hashes are then empty but not nil.
+func (s *Service) seal(ctx context.Context, tenantID, rowID uuid.UUID, held client.Protected, hashContacts bool) (protect.Sealed, error) {
+	var raw []byte
 	if !held.Empty() {
 		if held.Contacts == nil {
 			held.Contacts = []client.Contact{}
@@ -358,25 +342,11 @@ func (s *Service) seal(ctx context.Context, tenantID, rowID uuid.UUID, held clie
 		if held.CorrespondenceAddresses == nil {
 			held.CorrespondenceAddresses = []string{}
 		}
-		raw, _ := json.Marshal(held) // a struct of strings always encodes
-		var err error
-		if out.ciphertext, err = s.d.Crypto.Encrypt(ctx, tenantID, client.Table, rowID, raw); err != nil {
-			return object{}, err
-		}
+		raw, _ = json.Marshal(held) // a struct of strings always encodes
 	}
-	if !hashContacts || len(held.Contacts) == 0 {
-		return out, nil
+	var emails []string
+	if hashContacts {
+		emails = held.Emails()
 	}
-	version, err := s.d.Crypto.LatestKeyVersion(ctx, tenantID)
-	if err != nil {
-		return object{}, err
-	}
-	for _, email := range held.Emails() {
-		h, err := s.d.Crypto.Hash(ctx, tenantID, version, email)
-		if err != nil {
-			return object{}, err
-		}
-		out.hashes = append(out.hashes, h)
-	}
-	return out, nil
+	return protect.Seal(ctx, s.d.Crypto, tenantID, client.Table, rowID, raw, emails)
 }

@@ -3,13 +3,14 @@
 package client
 
 import (
-	"bytes"
 	"encoding/json"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/contact"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/field"
 )
 
 const (
@@ -34,12 +35,7 @@ const (
 	FieldArchivedAt     = "archived_at"
 )
 
-type Contact struct {
-	Name  string `json:"name"`
-	Email string `json:"email"`
-	Phone string `json:"phone,omitempty"`
-	Role  string `json:"role,omitempty"`
-}
+type Contact = contact.Contact
 
 // Protected is the encrypted object of a client (LLD §2.1 item 6).
 type Protected struct {
@@ -50,16 +46,10 @@ type Protected struct {
 func (p Protected) Empty() bool { return len(p.Contacts) == 0 && len(p.CorrespondenceAddresses) == 0 }
 
 // Emails are the normalised contact addresses, in contact order.
-func (p Protected) Emails() []string {
-	out := make([]string, len(p.Contacts))
-	for i, c := range p.Contacts {
-		out[i] = NormalizeEmail(c.Email)
-	}
-	return out
-}
+func (p Protected) Emails() []string { return contact.Emails(p.Contacts) }
 
 // NormalizeEmail is the form a contact address is hashed and compared in (LLD §2.3 item 1).
-func NormalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+func NormalizeEmail(s string) string { return contact.NormalizeEmail(s) }
 
 // ProtectedChanges names the encrypted fields that differ.
 func ProtectedChanges(before, after Protected) []string {
@@ -91,23 +81,7 @@ type Client struct {
 }
 
 // Field is a body field that is absent, null or set.
-type Field[T any] struct {
-	Present bool
-	Value   *T
-}
-
-// UnmarshalJSON reads a set value strictly, so a key outside a contact's schema is refused as it is at the top level.
-func (f *Field[T]) UnmarshalJSON(b []byte) error {
-	f.Present = true
-	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
-		f.Value = nil
-		return nil
-	}
-	f.Value = new(T)
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	return dec.Decode(f.Value)
-}
+type Field[T any] = field.Field[T]
 
 // Fields is the body of a create or an update: each field is absent, null or set (LLD §4.6).
 type Fields struct {
