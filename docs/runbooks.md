@@ -121,7 +121,7 @@ A CronJob has not succeeded within its stale-after time, has never succeeded, or
 A pod restarted more than 3 times in 30 minutes.
 
 1. Read the pod's previous log (`kubectl logs --previous`) and events.
-2. A start that fails on its checks logs the reason and exits: a pool connected as the wrong role, a restore epoch below the published one, or an event type the schema registry lacks.
+2. A start that fails on its checks logs the reason and exits: a pool connected as the wrong role, a restore epoch below the published one, a missing OpenBao entry `company-records/restore-epoch` (seed it at 1 before the first deployment; if it was lost, set it to `service_state.restore_epoch`), or an event type the schema registry lacks.
 3. An out-of-memory kill shows as `OOMKilled` in the pod status; raise `resources.limits` and open a ticket for the cause.
 
 ## Restore
