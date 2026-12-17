@@ -15,12 +15,23 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/cmd/internal/lifecycle"
 	httpadapter "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/inbound/http"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/audittrail"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/catalog"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/peer"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres"
+	pgclient "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/client"
+	pgcontact "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/contact"
+	pgidem "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/idempotency"
+	pgstate "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/state"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/transit"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/config"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/clients"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/write"
 )
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now() }
 
 // requestDeadline bounds a request, a write with its document check included (LLD §4.5).
 const requestDeadline = 30 * time.Second
@@ -127,6 +138,13 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 	proc := &lifecycle.Process{Log: log, Grace: cfg.Process.ShutdownGrace}
 	catalogPeer := peer.New("catalog", cfg.Peers["CATALOG"].BaseURL, nil, withM)
 	tenderPeer := peer.New("tender", cfg.Peers["TENDER"].BaseURL, nil, withM)
+	clock := systemClock{}
+	runner := write.NewRunner(postgres.NewTransactor(p.app, m), pgidem.NewStore(p.app, clock), clock).WithMetrics(m)
+	clientService := clients.New(clients.Deps{
+		Run: runner, Store: pgclient.NewStore(p.app), Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(p.app),
+		Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys,
+		Departments: catalog.NewDepartments(catalogPeer, cfg.Peers["CATALOG"].Timeout).WithMetrics(m), Clock: clock,
+	})
 	router, err := httpadapter.NewRouter(httpadapter.Config{
 		Gin:             boot.GinConfig(cfg, log),
 		AppEnv:          cfg.Process.AppEnv,
@@ -138,7 +156,7 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 			{Name: "catalog", Ping: httpadapter.PingFunc(peerProbe(catalogPeer))},
 			{Name: "tender", Ping: httpadapter.PingFunc(peerProbe(tenderPeer))},
 		},
-		Routes:          httpadapter.BuiltRoutes(),
+		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService}),
 		FreshAuthMaxAge: cfg.Process.FreshAuthMaxAge,
 		Log:             log,
 		Metrics:         m,
