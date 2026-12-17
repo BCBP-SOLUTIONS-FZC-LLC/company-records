@@ -180,13 +180,7 @@ func failed(what string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// ids gives the driver a list that is never nil, which it would write as NULL.
-func ids(in []uuid.UUID) []uuid.UUID {
-	if in == nil {
-		return []uuid.UUID{}
-	}
-	return in
-}
+func ids(in []uuid.UUID) []string { return postgres.UUIDStrings(in) }
 
 // columns are the stored forms of a vendor's approvals and its date.
 func columns(v vendor.Vendor) (json.RawMessage, pgtype.Date, error) {

@@ -3,6 +3,7 @@ package postgres
 import (
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -23,6 +24,16 @@ func TextPtr(t pgtype.Text) *string {
 
 // Ciphertext is the sealed object of a record, absent when the record holds none.
 func Ciphertext(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
+
+// UUIDStrings is a list of ids as the text array a query casts to uuid[]. The pool may run in PgBouncer mode, where the
+// driver cannot encode a list of UUID values, and the list is never nil, which the driver would write as NULL.
+func UUIDStrings(in []uuid.UUID) []string {
+	out := make([]string, len(in))
+	for i, id := range in {
+		out[i] = id.String()
+	}
+	return out
+}
 
 // Stamp is an optional instant as the driver takes it.
 func Stamp(t *time.Time) pgtype.Timestamptz {

@@ -106,7 +106,7 @@ func (s *Store) List(ctx context.Context, tenantID uuid.UUID, q trade.ListQuery)
 func (s *Store) Find(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) ([]trade.Trade, error) {
 	var rows []sqlcgen.Trade
 	err := postgres.Exec(ctx, s.pool, func(db postgres.DBTX) (err error) {
-		rows, err = sqlcgen.New(db).FindTrades(ctx, sqlcgen.FindTradesParams{TenantID: tenantID, Ids: ids})
+		rows, err = sqlcgen.New(db).FindTrades(ctx, sqlcgen.FindTradesParams{TenantID: tenantID, Ids: postgres.UUIDStrings(ids)})
 		return err
 	})
 	if err != nil {
@@ -120,7 +120,7 @@ func (s *Store) LockShared(ctx context.Context, tenantID uuid.UUID, ids []uuid.U
 	if !ok {
 		return nil, postgres.ErrNoTx
 	}
-	rows, err := sqlcgen.New(tx).LockTradesShared(ctx, sqlcgen.LockTradesSharedParams{TenantID: tenantID, Ids: ids})
+	rows, err := sqlcgen.New(tx).LockTradesShared(ctx, sqlcgen.LockTradesSharedParams{TenantID: tenantID, Ids: postgres.UUIDStrings(ids)})
 	if err != nil {
 		return nil, failed("lock trades", err)
 	}

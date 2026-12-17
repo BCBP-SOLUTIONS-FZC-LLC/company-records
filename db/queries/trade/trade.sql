@@ -36,13 +36,13 @@ LIMIT sqlc.arg(row_limit);
 -- name: FindTrades :many
 SELECT id, tenant_id, name, retired_at, record_version, created_at, updated_at
 FROM trade
-WHERE tenant_id = sqlc.arg(tenant_id) AND id = ANY(sqlc.arg(ids)::uuid[])
+WHERE tenant_id = sqlc.arg(tenant_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid[])
 ORDER BY id;
 
 -- name: LockTradesShared :many
 -- The rows are locked in id order, so two writers naming trades in any order never wait on each other in a cycle.
 SELECT id, tenant_id, name, retired_at, record_version, created_at, updated_at
 FROM trade
-WHERE tenant_id = sqlc.arg(tenant_id) AND id = ANY(sqlc.arg(ids)::uuid[])
+WHERE tenant_id = sqlc.arg(tenant_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid[])
 ORDER BY id
 FOR SHARE;

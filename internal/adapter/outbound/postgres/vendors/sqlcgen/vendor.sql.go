@@ -16,13 +16,13 @@ import (
 
 const deleteVendorTradesExcept = `-- name: DeleteVendorTradesExcept :exec
 DELETE FROM vendor_trade
-WHERE tenant_id = $1 AND vendor_id = $2 AND trade_id <> ALL($3::uuid[])
+WHERE tenant_id = $1 AND vendor_id = $2 AND trade_id <> ALL($3::text[]::uuid[])
 `
 
 type DeleteVendorTradesExceptParams struct {
-	TenantID uuid.UUID   `db:"tenant_id"`
-	VendorID uuid.UUID   `db:"vendor_id"`
-	TradeIds []uuid.UUID `db:"trade_ids"`
+	TenantID uuid.UUID `db:"tenant_id"`
+	VendorID uuid.UUID `db:"vendor_id"`
+	TradeIds []string  `db:"trade_ids"`
 }
 
 func (q *Queries) DeleteVendorTradesExcept(ctx context.Context, arg DeleteVendorTradesExceptParams) error {
@@ -32,12 +32,12 @@ func (q *Queries) DeleteVendorTradesExcept(ctx context.Context, arg DeleteVendor
 
 const findClientIDs = `-- name: FindClientIDs :many
 SELECT id FROM client
-WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+WHERE tenant_id = $1 AND id = ANY($2::text[]::uuid[])
 `
 
 type FindClientIDsParams struct {
-	TenantID uuid.UUID   `db:"tenant_id"`
-	Ids      []uuid.UUID `db:"ids"`
+	TenantID uuid.UUID `db:"tenant_id"`
+	Ids      []string  `db:"ids"`
 }
 
 func (q *Queries) FindClientIDs(ctx context.Context, arg FindClientIDsParams) ([]uuid.UUID, error) {
@@ -119,7 +119,7 @@ INSERT INTO vendor (
   record_version, created_at, updated_at
 ) VALUES (
   $1, $2, $3, $4, $5::jsonb, $6,
-  $7::uuid[], $8, $9, $10, $11, $12
+  $7::text[]::uuid[], $8, $9, $10, $11, $12
 )
 `
 
@@ -130,7 +130,7 @@ type InsertVendorParams struct {
 	ErpReference      pgtype.Text        `db:"erp_reference"`
 	ClientApprovals   json.RawMessage    `db:"client_approvals"`
 	PrequalifiedUntil pgtype.Date        `db:"prequalified_until"`
-	DocumentIds       []uuid.UUID        `db:"document_ids"`
+	DocumentIds       []string           `db:"document_ids"`
 	ArchivedAt        pgtype.Timestamptz `db:"archived_at"`
 	Protected         pgtype.Text        `db:"protected"`
 	RecordVersion     int64              `db:"record_version"`
@@ -160,14 +160,14 @@ func (q *Queries) InsertVendor(ctx context.Context, arg InsertVendorParams) erro
 
 const insertVendorTrades = `-- name: InsertVendorTrades :exec
 INSERT INTO vendor_trade (tenant_id, vendor_id, trade_id)
-SELECT $1, $2, unnest($3::uuid[])
+SELECT $1, $2, unnest($3::text[]::uuid[])
 ON CONFLICT DO NOTHING
 `
 
 type InsertVendorTradesParams struct {
-	TenantID uuid.UUID   `db:"tenant_id"`
-	VendorID uuid.UUID   `db:"vendor_id"`
-	TradeIds []uuid.UUID `db:"trade_ids"`
+	TenantID uuid.UUID `db:"tenant_id"`
+	VendorID uuid.UUID `db:"vendor_id"`
+	TradeIds []string  `db:"trade_ids"`
 }
 
 func (q *Queries) InsertVendorTrades(ctx context.Context, arg InsertVendorTradesParams) error {
@@ -331,7 +331,7 @@ func (q *Queries) LockVendor(ctx context.Context, arg LockVendorParams) (LockVen
 const updateVendor = `-- name: UpdateVendor :execrows
 UPDATE vendor
 SET name = $1, erp_reference = $2, client_approvals = $3::jsonb,
-    prequalified_until = $4, prequalification_document_ids = $5::uuid[],
+    prequalified_until = $4, prequalification_document_ids = $5::text[]::uuid[],
     archived_at = $6, protected = $7, record_version = $8, updated_at = $9
 WHERE tenant_id = $10 AND id = $11 AND record_version = $12
 `
@@ -341,7 +341,7 @@ type UpdateVendorParams struct {
 	ErpReference      pgtype.Text        `db:"erp_reference"`
 	ClientApprovals   json.RawMessage    `db:"client_approvals"`
 	PrequalifiedUntil pgtype.Date        `db:"prequalified_until"`
-	DocumentIds       []uuid.UUID        `db:"document_ids"`
+	DocumentIds       []string           `db:"document_ids"`
 	ArchivedAt        pgtype.Timestamptz `db:"archived_at"`
 	Protected         pgtype.Text        `db:"protected"`
 	RecordVersion     int64              `db:"record_version"`

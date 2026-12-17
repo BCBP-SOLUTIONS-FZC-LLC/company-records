@@ -7,7 +7,7 @@ INSERT INTO vendor (
   record_version, created_at, updated_at
 ) VALUES (
   sqlc.arg(id), sqlc.arg(tenant_id), sqlc.arg(name), sqlc.narg(erp_reference), sqlc.arg(client_approvals)::jsonb, sqlc.narg(prequalified_until),
-  sqlc.arg(document_ids)::uuid[], sqlc.narg(archived_at), sqlc.narg(protected), sqlc.arg(record_version), sqlc.arg(created_at), sqlc.arg(updated_at)
+  sqlc.arg(document_ids)::text[]::uuid[], sqlc.narg(archived_at), sqlc.narg(protected), sqlc.arg(record_version), sqlc.arg(created_at), sqlc.arg(updated_at)
 );
 
 -- name: GetVendor :one
@@ -33,17 +33,17 @@ FOR UPDATE OF v;
 -- Applies only to the row at the version before the change.
 UPDATE vendor
 SET name = sqlc.arg(name), erp_reference = sqlc.narg(erp_reference), client_approvals = sqlc.arg(client_approvals)::jsonb,
-    prequalified_until = sqlc.narg(prequalified_until), prequalification_document_ids = sqlc.arg(document_ids)::uuid[],
+    prequalified_until = sqlc.narg(prequalified_until), prequalification_document_ids = sqlc.arg(document_ids)::text[]::uuid[],
     archived_at = sqlc.narg(archived_at), protected = sqlc.narg(protected), record_version = sqlc.arg(record_version), updated_at = sqlc.arg(updated_at)
 WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id) AND record_version = sqlc.arg(previous_version);
 
 -- name: DeleteVendorTradesExcept :exec
 DELETE FROM vendor_trade
-WHERE tenant_id = sqlc.arg(tenant_id) AND vendor_id = sqlc.arg(vendor_id) AND trade_id <> ALL(sqlc.arg(trade_ids)::uuid[]);
+WHERE tenant_id = sqlc.arg(tenant_id) AND vendor_id = sqlc.arg(vendor_id) AND trade_id <> ALL(sqlc.arg(trade_ids)::text[]::uuid[]);
 
 -- name: InsertVendorTrades :exec
 INSERT INTO vendor_trade (tenant_id, vendor_id, trade_id)
-SELECT sqlc.arg(tenant_id), sqlc.arg(vendor_id), unnest(sqlc.arg(trade_ids)::uuid[])
+SELECT sqlc.arg(tenant_id), sqlc.arg(vendor_id), unnest(sqlc.arg(trade_ids)::text[]::uuid[])
 ON CONFLICT DO NOTHING;
 
 -- name: ListVendors :many
@@ -73,4 +73,4 @@ LIMIT sqlc.arg(row_limit);
 
 -- name: FindClientIDs :many
 SELECT id FROM client
-WHERE tenant_id = sqlc.arg(tenant_id) AND id = ANY(sqlc.arg(ids)::uuid[]);
+WHERE tenant_id = sqlc.arg(tenant_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid[]);

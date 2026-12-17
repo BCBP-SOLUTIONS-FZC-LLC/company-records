@@ -16,13 +16,13 @@ import (
 const findTrades = `-- name: FindTrades :many
 SELECT id, tenant_id, name, retired_at, record_version, created_at, updated_at
 FROM trade
-WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+WHERE tenant_id = $1 AND id = ANY($2::text[]::uuid[])
 ORDER BY id
 `
 
 type FindTradesParams struct {
-	TenantID uuid.UUID   `db:"tenant_id"`
-	Ids      []uuid.UUID `db:"ids"`
+	TenantID uuid.UUID `db:"tenant_id"`
+	Ids      []string  `db:"ids"`
 }
 
 func (q *Queries) FindTrades(ctx context.Context, arg FindTradesParams) ([]Trade, error) {
@@ -206,14 +206,14 @@ func (q *Queries) LockTrade(ctx context.Context, arg LockTradeParams) (Trade, er
 const lockTradesShared = `-- name: LockTradesShared :many
 SELECT id, tenant_id, name, retired_at, record_version, created_at, updated_at
 FROM trade
-WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+WHERE tenant_id = $1 AND id = ANY($2::text[]::uuid[])
 ORDER BY id
 FOR SHARE
 `
 
 type LockTradesSharedParams struct {
-	TenantID uuid.UUID   `db:"tenant_id"`
-	Ids      []uuid.UUID `db:"ids"`
+	TenantID uuid.UUID `db:"tenant_id"`
+	Ids      []string  `db:"ids"`
 }
 
 // The rows are locked in id order, so two writers naming trades in any order never wait on each other in a cycle.

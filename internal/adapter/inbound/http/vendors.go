@@ -282,24 +282,27 @@ func checkDate(f vendor.Fields) *errcode.FieldError {
 
 // vendorListQuery reads the query of the list: its filters, its page size and its cursor. approval needs client_id
 // (LLD §4.7 item 3).
+// queryUUID reads an optional id of the format the spec states, 36 characters with hyphens; the parser alone also takes
+// braces, a URN prefix and 32 digits.
+func queryUUID(c *gin.Context, name string, bad *[]*errcode.FieldError) *uuid.UUID {
+	raw, given := c.GetQuery(name)
+	if !given {
+		return nil
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil || len(raw) != 36 {
+		*bad = append(*bad, &errcode.FieldError{Field: name, Message: "is not a UUID"})
+		return nil
+	}
+	return &id
+}
+
 func vendorListQuery(c *gin.Context) (vendor.ListQuery, error) {
 	var bad []*errcode.FieldError
 	q := vendor.ListQuery{Prefix: c.Query("name_prefix"), Approval: c.Query("approval")}
 	bad = append(bad, CheckText("name_prefix", q.Prefix, maxNamePrefix))
-	if raw := c.Query("trade_id"); raw != "" {
-		id, err := uuid.Parse(raw)
-		if err != nil {
-			bad = append(bad, &errcode.FieldError{Field: "trade_id", Message: "is not a UUID"})
-		}
-		q.TradeID = &id
-	}
-	if raw := c.Query("client_id"); raw != "" {
-		id, err := uuid.Parse(raw)
-		if err != nil {
-			bad = append(bad, &errcode.FieldError{Field: "client_id", Message: "is not a UUID"})
-		}
-		q.ClientID = &id
-	}
+	q.TradeID = queryUUID(c, "trade_id", &bad)
+	q.ClientID = queryUUID(c, "client_id", &bad)
 	switch {
 	case q.Approval != "" && !vendor.ValidStatus(q.Approval):
 		bad = append(bad, &errcode.FieldError{Field: "approval", Message: "is not approved, not_approved or pending_prequalification"})
