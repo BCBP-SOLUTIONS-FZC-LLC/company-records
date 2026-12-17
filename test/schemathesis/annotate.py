@@ -21,7 +21,34 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test/schemathesis/baseline.json"
 
-REASONS = {}
+REASONS = {
+    ("GET /api/v1/clients", "positive_data_acceptance", "400"): (
+        "The cursor query parameter is an opaque string in the spec with no pattern; the code answers 400 "
+        "INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
+    ),
+    ("GET /api/v1/clients/{client_id}", "status_code_conformance", "400"): (
+        "The spec documents 200, 401, 403, 404, 500 and 503 for the read; the code answers 400 VALIDATION_FAILED "
+        "for a client_id that is no UUID (LLD §4.2). The operation lacks a 400 response."
+    ),
+    ("PATCH /api/v1/clients/{client_id}", "positive_data_acceptance", "400"): (
+        "Two contacts of one client cannot share an email address ignoring case (LLD §4.6 item 3); the Contact "
+        "schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid body."
+    ),
+    ("PATCH /api/v1/clients/{client_id}", "positive_data_acceptance", "422"): (
+        "The PackagingRules schema bounds lengths and patterns, but not the characters a file system refuses in a "
+        "folder or file name template (LLD §2.1 item 3); the code answers 422 PACKAGING_RULES_INVALID for such a body."
+    ),
+    ("POST /api/v1/clients", "positive_data_acceptance", "422"): (
+        "The PackagingRules schema leaves out limits the Tender Service's schema holds, such as the 1 to 200 "
+        "characters of a required form title and the characters a file system refuses in a folder name "
+        "(LLD §2.1 item 3); the code answers 422 PACKAGING_RULES_INVALID for a create body that breaks them."
+    ),
+    ("POST /api/v1/clients", "positive_data_acceptance", "400"): (
+        "Two contacts of one client cannot share an email address ignoring case (LLD §4.6 item 3); the Contact "
+        "schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid "
+        "create body."
+    ),
+}
 
 
 def main():
