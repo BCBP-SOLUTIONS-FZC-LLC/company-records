@@ -3,10 +3,15 @@ package boot
 import (
 	"bytes"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/obsregistry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -104,4 +109,42 @@ func TestTelemetryBuildsTheServiceMetrics(t *testing.T) {
 	m.DocumentCheckRefusal("not_found")
 	m.ContactHashStale(1)
 	m.IdempotencyOutcome("new")
+}
+
+// TestStandard_LibrariesShareRegistryCollectors scrapes the registry that Telemetry builds, with every service
+// collector set, and checks it against the Platform Observability Registry. make metrics-lint runs it with
+// METRICS_SCRAPE_OUT and lints the scrape (LLD §7.4).
+func TestStandard_LibrariesShareRegistryCollectors(t *testing.T) {
+	cfg := &config.Config{
+		Workload: config.API,
+		Process:  config.Process{ServiceName: "company-records", ObservabilityDomain: "tender_management", AppEnv: "dev"},
+	}
+	log, err := newLogger("dev")
+	require.NoError(t, err)
+	m, flush, err := Telemetry(cfg, log)
+	require.NoError(t, err)
+	t.Cleanup(flush)
+	m.SecurityEvent("tenancy_violation")
+	m.PeerUnmapped("tender", "X")
+	m.DecryptFailure("key_missing")
+	m.CatalogCodeMissing("TENDER_BD")
+	m.DocumentCheckRefusal("not_found")
+	m.ContactHashStale(1)
+	m.IdempotencyOutcome("new")
+	m.JobRun("idempotency-prune", port.JobRun{
+		Outcome: port.JobSuccess, Items: map[string]int{"done": 1}, At: time.Unix(1_700_000_000, 0),
+		Interval: time.Hour, StaleAfter: 3 * time.Hour,
+	})
+
+	rep, err := obsregistry.Validate(gincommon.MetricsGatherer(), obsregistry.Options{})
+	require.NoError(t, err)
+	assert.Empty(t, rep.Errors(), "the scrape conforms to the Platform Observability Registry")
+
+	if out := os.Getenv("METRICS_SCRAPE_OUT"); out != "" {
+		scrape := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil)
+		req.Header.Set("Accept", "text/plain")
+		gincommon.MetricsHandler().ServeHTTP(scrape, req)
+		require.NoError(t, os.WriteFile(out, scrape.Body.Bytes(), 0o600))
+	}
 }
