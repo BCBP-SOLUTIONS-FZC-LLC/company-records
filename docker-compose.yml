@@ -94,7 +94,7 @@ services:
         bao secrets enable -path=transit transit || true
         tenant=00000000-0000-0000-0000-000000000001
         bao write -f transit/keys/tender-erasure-$$tenant type=aes256-gcm96 derived=true
-        bao kv put -mount=secret company-records/restore-epoch epoch=1
+        echo '{"data":{"epoch":1}}' | bao write secret/data/company-records/restore-epoch -
         echo "openbao transit and restore epoch ready for tenant $$tenant"
     restart: "no"
 
