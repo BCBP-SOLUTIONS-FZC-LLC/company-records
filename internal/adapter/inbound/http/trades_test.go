@@ -135,6 +135,23 @@ func TestTradeCreateAcceptsANameOf100Characters(t *testing.T) {
 	assert.Len(t, []rune(svc.name), 100, "the limit counts characters, not bytes")
 }
 
+func TestTradeCreateKeepsInnerSpacesAndTrimsOnlyTheEnds(t *testing.T) {
+	cases := []struct{ name, body, want string }{
+		{"inner spaces", `{"name":"  Civil   works  "}`, "Civil   works"},
+		{"unicode letters", `{"name":" Électricité générale "}`, "Électricité générale"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			svc := &fakeTrades{result: trades.Result{Trade: tradeOf()}}
+
+			got := tradeEngine(svc).call("POST", "/api/v1/trades", c.body, keyHeader, "key-00001")
+
+			assert.Equal(t, 201, got.status)
+			assert.Equal(t, c.want, svc.name)
+		})
+	}
+}
+
 func TestTradeWritesRefuseABodyThatBreaksTheSchema(t *testing.T) {
 	cases := []struct {
 		name, body, field string
@@ -221,8 +238,16 @@ func TestTradeRetireAndRestoreTakeTheVersion(t *testing.T) {
 			assert.Equal(t, int64(3), svc.version)
 			assert.Equal(t, tradeRow, svc.id)
 
-			for _, body := range []string{`{}`, `{"record_version":0}`, `{"record_version":"3"}`} {
-				assert.Equal(t, 400, e.call("POST", "/api/v1/trades/"+tradeRow.String()+"/"+op, body).status, body)
+			for _, body := range []string{`{}`, `{"record_version":0}`, `{"record_version":-1}`} {
+				refused := e.call("POST", "/api/v1/trades/"+tradeRow.String()+"/"+op, body)
+				assert.Equal(t, 400, refused.status, body)
+				assert.Equal(t, "VALIDATION_FAILED", refused.code(), body)
+				assert.Equal(t, []string{"record_version"}, refused.fields(), body)
+			}
+			for _, body := range []string{`{"record_version":"3"}`, ``, `{`} {
+				refused := e.call("POST", "/api/v1/trades/"+tradeRow.String()+"/"+op, body)
+				assert.Equal(t, 400, refused.status, body)
+				assert.Equal(t, "VALIDATION_FAILED", refused.code(), body)
 			}
 			assert.Len(t, svc.calls, 1)
 		})

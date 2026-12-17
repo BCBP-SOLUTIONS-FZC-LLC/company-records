@@ -419,6 +419,16 @@ func TestCreateReturnsTheCatalogFailure(t *testing.T) {
 	assert.Equal(t, "DEPARTMENTS_UNAVAILABLE", codeOf(t, err))
 }
 
+func TestUpdateReturnsTheCatalogFailureBeforeReadingTheVendor(t *testing.T) {
+	f := newFix(t)
+	f.depts.EXPECT().Resolve(gomock.Any(), tenant).Return(access.SystemDepartments{}, errcode.New(errcode.DepartmentsUnavailable, ""))
+
+	_, err := f.svc.Update(context.Background(), procurementUser, rowID, 4, body(t, `{"name":"Other"}`))
+
+	assert.Equal(t, "DEPARTMENTS_UNAVAILABLE", codeOf(t, err))
+	assert.Empty(t, f.order)
+}
+
 func TestCreateRefusesAClientKeyThatIsNoUuidBeforeTheKeyIsTaken(t *testing.T) {
 	f := newFix(t)
 	f.departments()
@@ -924,6 +934,160 @@ func TestUpdateReturnsTheFailureOfTheLookupAndTheRecordSteps(t *testing.T) {
 	}
 }
 
+func TestUpdateComparesTradesAsASetAndDocumentsAsAList(t *testing.T) {
+	both := func(v *vendor.Vendor) {
+		v.Trades = []vendor.TradeRef{{ID: tradeA, Name: "Civil"}, {ID: tradeB, Name: "Electrical"}}
+		v.DocumentIDs = []uuid.UUID{docA, docB}
+	}
+	cases := []struct {
+		name    string
+		body    string
+		written bool
+		fields  []string
+	}{
+		{"trades in another order", fmt.Sprintf(`{"trade_ids":["%s","%s"]}`, tradeB, tradeA), false, nil},
+		{"documents in another order", fmt.Sprintf(`{"prequalification_document_ids":["%s","%s"]}`, docB, docA), true, []string{"prequalification_document_ids"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFix(t)
+			f.departments()
+			f.stored(row(both))
+			var got vendor.Vendor
+			if tc.written {
+				f.locked(row(both))
+				f.recorded()
+				f.updated(&got)
+			}
+
+			res, err := f.svc.Update(context.Background(), procurementUser, rowID, 4, body(t, tc.body))
+
+			require.NoError(t, err)
+			if !tc.written {
+				assert.EqualValues(t, 4, res.Vendor.RecordVersion)
+				assert.NotContains(t, f.order, "begin")
+				assert.Empty(t, f.events)
+				assert.Empty(t, f.entries)
+				return
+			}
+			assert.EqualValues(t, 5, res.Vendor.RecordVersion)
+			assert.Equal(t, []uuid.UUID{docB, docA}, got.DocumentIDs)
+			require.Len(t, f.events, 1)
+			assert.EqualValues(t, 5, f.events[0].Payload.(vendor.ChangedPayload).RecordVersion)
+			require.Len(t, f.entries, 1)
+			assert.Equal(t, tc.fields, f.entries[0].Metadata["fields"])
+		})
+	}
+}
+
+func TestUpdateFindsANewTradeRetiredAfterTheCheckInsideTheTransactionAndWritesNothing(t *testing.T) {
+	f := newFix(t)
+	f.departments()
+	f.stored(row())
+	f.locked(row())
+	f.trades.EXPECT().Find(gomock.Any(), tenant, []uuid.UUID{tradeB}).Return([]trade.Trade{inUse(tradeB, "Electrical")}, nil)
+	f.trades.EXPECT().LockShared(gomock.Any(), tenant, []uuid.UUID{tradeB}).Return([]trade.Trade{gone(tradeB, "Electrical")}, nil)
+
+	_, err := f.svc.Update(context.Background(), procurementUser, rowID, 4, body(t, fmt.Sprintf(`{"trade_ids":["%s","%s"]}`, tradeA, tradeB)))
+
+	assert.Equal(t, "TRADE_REFERENCE_INVALID", codeOf(t, err))
+	assert.Equal(t, []string{tradeB.String()}, extension(t, err, "trade_ids"))
+	assert.Equal(t, []string{"decrypt", "begin", "end"}, f.order, "the transaction ran and nothing was written in it")
+	assert.Empty(t, f.events)
+	assert.Empty(t, f.entries)
+}
+
+func TestAWriteNeedsTheKeyServiceWhenItOpensOrSealsTheObjectAndWritesNothingWithoutIt(t *testing.T) {
+	down := errcode.New(errcode.EncryptionUnavailable, "")
+	cases := []struct {
+		name string
+		prep func(f *fix)
+		call func(f *fix) error
+	}{
+		{"create with contacts", func(f *fix) {
+			f.crypto.encryptErr = down
+			f.leaseOnly()
+		}, func(f *fix) error {
+			_, err := f.svc.Create(context.Background(), procurementUser, key, body(t, `{"name":"Acme","contacts":[{"name":"Ann","email":"a@x.example"}]}`))
+			return err
+		}},
+		{"update of contacts", func(f *fix) {
+			f.crypto.encryptErr = down
+			f.stored(row())
+		}, func(f *fix) error {
+			_, err := f.svc.Update(context.Background(), procurementUser, rowID, 4, body(t, `{"contacts":[{"name":"Bob","email":"b@x.example"}]}`))
+			return err
+		}},
+		{"update of the name only", func(f *fix) {
+			f.crypto.decryptErr = down
+			f.stored(row())
+		}, func(f *fix) error {
+			_, err := f.svc.Update(context.Background(), procurementUser, rowID, 4, body(t, `{"name":"Other"}`))
+			return err
+		}},
+		{"archive", func(f *fix) {
+			f.crypto.decryptErr = down
+			f.stored(row())
+		}, func(f *fix) error {
+			_, err := f.svc.Archive(context.Background(), procurementUser, rowID, 4)
+			return err
+		}},
+		{"replay of a create", func(f *fix) {
+			f.crypto.decryptErr = down
+			f.departments()
+			f.keys.EXPECT().Lease(gomock.Any(), tenant, key.Value, key.Fingerprint, gomock.Any()).
+				Return(&idempotency.Record{Fingerprint: key.Fingerprint, Result: &idempotency.Result{Status: 201, ID: rowID}}, nil)
+			f.stored(row())
+		}, func(f *fix) error {
+			_, err := f.svc.Create(context.Background(), procurementUser, key, fullFields(t))
+			return err
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFix(t)
+			f.departments()
+			tc.prep(f)
+
+			err := tc.call(f)
+
+			assert.Equal(t, "ENCRYPTION_UNAVAILABLE", codeOf(t, err))
+			for _, step := range []string{"insert", "update", "event", "audit"} {
+				assert.NotContains(t, f.order, step)
+			}
+		})
+	}
+}
+
+func TestAnObjectlessVendorIsRenamedAndArchivedWithoutTheKeyService(t *testing.T) {
+	plain := func(v *vendor.Vendor) { v.Ciphertext = "" }
+	cases := []struct {
+		name string
+		call func(s *Service) (Result, error)
+	}{
+		{"rename", func(s *Service) (Result, error) {
+			return s.Update(context.Background(), procurementUser, rowID, 4, body(t, `{"name":"Other"}`))
+		}},
+		{"archive", func(s *Service) (Result, error) { return s.Archive(context.Background(), procurementUser, rowID, 4) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFix(t)
+			f.departments()
+			f.stored(row(plain))
+			f.locked(row(plain))
+			f.recorded()
+			f.updated(new(vendor.Vendor))
+			f.crypto.decryptErr = errcode.New(errcode.EncryptionUnavailable, "")
+
+			res, err := tc.call(f.svc)
+
+			require.NoError(t, err)
+			assert.EqualValues(t, 5, res.Vendor.RecordVersion)
+		})
+	}
+}
+
 func TestArchiveStampsTheVendorAndRestoreClearsItEachWithAnEventAndAnAuditEntry(t *testing.T) {
 	f := newFix(t)
 	f.departments()
@@ -941,6 +1105,8 @@ func TestArchiveStampsTheVendorAndRestoreClearsItEachWithAnEventAndAnAuditEntry(
 	assert.Equal(t, vendor.ActionArchived, f.entries[0].Action)
 	assert.Equal(t, []string{"archived_at"}, f.entries[0].Metadata["fields"])
 	assert.Equal(t, &held, res.Protected)
+	require.Len(t, f.events, 1)
+	assert.Equal(t, &stamp, f.events[0].Payload.(vendor.ChangedPayload).ArchivedAt)
 	f.valid()
 
 	archived := row(func(v *vendor.Vendor) { v.ArchivedAt = &older })
@@ -956,6 +1122,12 @@ func TestArchiveStampsTheVendorAndRestoreClearsItEachWithAnEventAndAnAuditEntry(
 	require.NoError(t, err)
 	assert.Nil(t, got.ArchivedAt)
 	assert.Equal(t, vendor.ActionRestored, f.entries[0].Action)
+	assert.Equal(t, []string{"archived_at"}, f.entries[0].Metadata["fields"])
+	require.Len(t, f.events, 1)
+	payload := f.events[0].Payload.(vendor.ChangedPayload)
+	assert.Nil(t, payload.ArchivedAt)
+	assert.EqualValues(t, 5, payload.RecordVersion)
+	f.valid()
 }
 
 func TestArchiveAndRestoreRefusals(t *testing.T) {

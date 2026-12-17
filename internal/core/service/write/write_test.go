@@ -215,6 +215,66 @@ func TestLocal_ConcurrentRepeat_RollsBackAndReplaysTheWinner(t *testing.T) {
 	assert.Equal(t, winner, res)
 }
 
+// rerunTx runs fn, then runs it again as a transactor does after a retryable error at commit.
+type rerunTx struct{}
+
+func (rerunTx) RunInTx(ctx context.Context, fn func(context.Context) error) error {
+	_ = fn(ctx)
+	return fn(ctx)
+}
+
+func (r rerunTx) RunInTenantTx(ctx context.Context, _ uuid.UUID, fn func(context.Context) error) error {
+	return r.RunInTx(ctx, fn)
+}
+
+func (r rerunTx) RunAsDeletion(ctx context.Context, _ uuid.UUID, fn func(context.Context) error) error {
+	return r.RunInTx(ctx, fn)
+}
+
+// firstSeesTheKey finds a completed row on its first read and none after, as a retried transaction can.
+type firstSeesTheKey struct {
+	*fakeKeys
+	finds int
+}
+
+func (f *firstSeesTheKey) Find(ctx context.Context, t uuid.UUID, k string) (*idempotency.Record, error) {
+	f.finds++
+	if f.finds == 1 {
+		return &idempotency.Record{Fingerprint: key.Fingerprint, Result: &done}, nil
+	}
+	return f.fakeKeys.Find(ctx, t, k)
+}
+
+func TestLocal_TransactionRerun_JudgesTheSecondAttemptAfresh(t *testing.T) {
+	cases := []struct {
+		name         string
+		wantReplayed bool
+		wantEffects  int
+		wantOutcomes []string
+	}{
+		{"the first attempt's replay is forgotten", false, 1, []string{"new"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			keys := &firstSeesTheKey{fakeKeys: newKeys()}
+			rec := &recorder{}
+			r := NewRunner(rerunTx{}, keys, clock{now}).WithMetrics(rec)
+			effects := 0
+
+			res, replayed, err := r.Local(context.Background(), tenant, &key, func(context.Context) (idempotency.Result, error) {
+				effects++
+				return done, nil
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantReplayed, replayed)
+			assert.Equal(t, tc.wantEffects, effects)
+			assert.Equal(t, done, res)
+			assert.Equal(t, tc.wantOutcomes, rec.outcomes)
+		})
+	}
+}
+
 func TestRemote_NewKey_CallsThePeerThenCompletesInTheEffect(t *testing.T) {
 	r, keys, rec := setup()
 	var order []string

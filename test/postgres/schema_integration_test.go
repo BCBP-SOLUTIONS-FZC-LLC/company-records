@@ -132,6 +132,37 @@ func TestClientColumnLimits(t *testing.T) {
 	exec(t, tx, `INSERT INTO client (id, tenant_id, name, kind, sector, region, portal_url) VALUES ($1, $2, repeat('x', 200), 'consultant', 's', 'r', 'https://portal.example')`, newID(), tenant)
 }
 
+func TestIdempotencyKeyLengthAndShapeAreEnforcedAndTheKeyIsPerTenant(t *testing.T) {
+	tenant, other := newID(), newID()
+	insert := func(key, columns, values string) string {
+		return `INSERT INTO idempotency_key (tenant_id, idempotency_key, fingerprint, expires_at` + columns + `) VALUES ($1, ` + key + `, 'f', now() + interval '1 day'` + values + `)`
+	}
+	refused := map[string]string{
+		"a key of 7 characters":    insert(`repeat('k', 7)`, `, response_status`, `, 201`),
+		"a key of 129 characters":  insert(`repeat('k', 129)`, `, response_status`, `, 201`),
+		"neither status nor lease": insert(`repeat('k', 16)`, ``, ``),
+	}
+	for name, sql := range refused {
+		assert.Equal(t, "23514", sqlState(tryExec(begin(t, "cr_app", tenant), sql, tenant)), name)
+	}
+
+	accepted := map[string]string{
+		"a key of 8 characters":   insert(`repeat('a', 8)`, `, response_status`, `, 201`),
+		"a key of 128 characters": insert(`repeat('b', 128)`, `, response_status`, `, 201`),
+		"a lease alone":           insert(`repeat('c', 16)`, `, lease_until`, `, now() + interval '30 seconds'`),
+	}
+	tx := begin(t, "cr_app", tenant)
+	for name, sql := range accepted {
+		_, err := tx.Exec(context.Background(), sql, tenant)
+		assert.NoError(t, err, name)
+	}
+	require.NoError(t, tx.Commit(context.Background()))
+
+	assert.Equal(t, "23505", sqlState(tryExec(begin(t, "cr_app", tenant), accepted["a key of 8 characters"], tenant)), "the key is unique within a tenant")
+	otherTx := begin(t, "cr_app", other)
+	exec(t, otherTx, accepted["a key of 8 characters"], other)
+}
+
 func TestContactHashConstraints(t *testing.T) {
 	w := seed(t, newID())
 

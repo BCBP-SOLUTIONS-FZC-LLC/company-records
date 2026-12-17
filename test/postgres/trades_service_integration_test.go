@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -37,7 +38,11 @@ type tradesFixture struct {
 
 func newTradesFixture(t *testing.T) *tradesFixture {
 	t.Helper()
-	pool := longLockPool(t)
+	return newTradesFixtureOn(t, longLockPool(t))
+}
+
+func newTradesFixtureOn(t *testing.T, pool *pgcommon.Pool) *tradesFixture {
+	t.Helper()
 	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
 	require.NoError(t, err)
 	f := &tradesFixture{faults: &faults{}, tenant: newID(), sys: access.SystemDepartments{TenderBD: newID(), Procurement: newID(), Contracts: newID()}}
@@ -230,6 +235,22 @@ func TestEveryFailingDependencyOfATradeWriteLeavesTheTradeAsItWas(t *testing.T) 
 			assert.EqualValues(t, 1, version)
 		})
 	}
+}
+
+func TestARenameWhoseRowLockTimesOutAnswersServiceUnavailableAndLeavesTheTradeAsItWas(t *testing.T) {
+	f := newTradesFixtureOn(t, appPool(t))
+	created := f.create(t, "Civil")
+	before := tradeTallyOf(t, f.tenant)
+	holder := begin(t, "cr_app", f.tenant)
+	exec(t, holder, `SELECT 1 FROM trade WHERE id = $1 FOR UPDATE`, created.ID)
+
+	_, err := f.svc.Update(f.ctx(f.tenant), f.admin(), created.ID, 1, "Civil works")
+
+	assert.Equal(t, "SERVICE_UNAVAILABLE", codeNameOf(t, err), "the pool's lock timeout ends the wait")
+	assert.Equal(t, before, tradeTallyOf(t, f.tenant), "no audit entry")
+	name, version, _ := tradeRowOf(t, created.ID)
+	assert.Equal(t, "Civil", name)
+	assert.EqualValues(t, 1, version)
 }
 
 func TestTheRoleDecidesBeforeTheCatalogIsAsked(t *testing.T) {

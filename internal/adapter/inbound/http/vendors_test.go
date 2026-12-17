@@ -223,6 +223,13 @@ func TestVendorWritesRefuseABodyThatBreaksTheSchema(t *testing.T) {
 		{"51 contacts", `{"name":"A","contacts":[` + strings.TrimSuffix(strings.Repeat(`{"name":"N","email":"a@b.example"},`, 51), ",") + `]}`, "contacts"},
 		{"a contact without an email", `{"name":"A","contacts":[{"name":"N"}]}`, "contacts[0].email"},
 		{"two contacts of one address", `{"name":"A","contacts":[{"name":"N","email":"a@b.example"},{"name":"M","email":" A@B.example"}]}`, "contacts[1].email"},
+		{"a contact without a name", `{"name":"A","contacts":[{"email":"a@b.example"}]}`, "contacts[0].name"},
+		{"a contact with an invalid email", `{"name":"A","contacts":[{"name":"N","email":"not-an-address"}]}`, "contacts[0].email"},
+		{"a contact name of 201", `{"name":"A","contacts":[{"name":"` + strings.Repeat("n", 201) + `","email":"a@b.example"}]}`, "contacts[0].name"},
+		{"a contact email of 321", `{"name":"A","contacts":[{"name":"N","email":"` + strings.Repeat("a", 317) + `@b.x"}]}`, "contacts[0].email"},
+		{"a contact phone of 51", `{"name":"A","contacts":[{"name":"N","email":"a@b.example","phone":"` + strings.Repeat("1", 51) + `"}]}`, "contacts[0].phone"},
+		{"a contact role of 101", `{"name":"A","contacts":[{"name":"N","email":"a@b.example","role":"` + strings.Repeat("r", 101) + `"}]}`, "contacts[0].role"},
+		{"a key outside the schema in a contact", `{"name":"A","contacts":[{"name":"N","email":"a@b.example","fax":"1"}]}`, "fax"},
 		{"a status outside the three", `{"name":"A","client_approvals":{"` + uuid.NewString() + `":"maybe"}}`, "client_approvals"},
 		{"null approvals", `{"name":"A","client_approvals":null}`, "client_approvals"},
 		{"a date that is not a date", `{"name":"A","prequalified_until":"2031-02-30"}`, "prequalified_until"},
@@ -242,6 +249,63 @@ func TestVendorWritesRefuseABodyThatBreaksTheSchema(t *testing.T) {
 			assert.Empty(t, svc.calls)
 		})
 	}
+}
+
+func TestVendorCreateListsEveryFailingFieldOfOneBodyTogether(t *testing.T) {
+	svc := &fakeVendors{}
+	body := `{"name":"","erp_reference":"` + strings.Repeat("e", 101) + `","notes":"` + strings.Repeat("n", 4001) + `",` +
+		`"client_approvals":{"` + uuid.NewString() + `":"maybe"},"prequalified_until":"2031-02-30","contacts":[{"name":"N"}]}`
+
+	got := vendorEngine(svc).call("POST", vendorsPath, body, keyHeader, "key-00001")
+
+	assert.Equal(t, 400, got.status)
+	assert.Equal(t, "VALIDATION_FAILED", got.code())
+	assert.ElementsMatch(t, []string{"name", "erp_reference", "notes", "client_approvals", "prequalified_until", "contacts[0].email"}, got.fields())
+	assert.Empty(t, svc.calls)
+}
+
+func TestVendorUpdateRefusesABodyThatBreaksTheSchemaAndAcceptsAnEmptyOne(t *testing.T) {
+	cases := []struct {
+		name, body, field string
+	}{
+		{"a name of 201 characters", `{"record_version":1,"name":"` + strings.Repeat("a", 201) + `"}`, "name"},
+		{"an erp reference of 101", `{"record_version":1,"erp_reference":"` + strings.Repeat("e", 101) + `"}`, "erp_reference"},
+		{"notes of 4001", `{"record_version":1,"notes":"` + strings.Repeat("n", 4001) + `"}`, "notes"},
+		{"a null trade list", `{"record_version":1,"trade_ids":null}`, "trade_ids"},
+		{"21 documents", `{"record_version":1,"prequalification_document_ids":[` + strings.TrimSuffix(strings.Repeat(`"`+uuid.NewString()+`",`, 21), ",") + `]}`, "prequalification_document_ids"},
+		{"null approvals", `{"record_version":1,"client_approvals":null}`, "client_approvals"},
+		{"a status outside the three", `{"record_version":1,"client_approvals":{"` + uuid.NewString() + `":"maybe"}}`, "client_approvals"},
+		{"a date that is not a date", `{"record_version":1,"prequalified_until":"2031-02-30"}`, "prequalified_until"},
+		{"a null contact list", `{"record_version":1,"contacts":null}`, "contacts"},
+		{"a contact without an email", `{"record_version":1,"contacts":[{"name":"N"}]}`, "contacts[0].email"},
+		{"a contact with an invalid email", `{"record_version":1,"contacts":[{"name":"N","email":"not-an-address"}]}`, "contacts[0].email"},
+		{"two contacts of one address", `{"record_version":1,"contacts":[{"name":"N","email":"a@b.example"},{"name":"M","email":"A@b.example"}]}`, "contacts[1].email"},
+		{"a field outside the schema", `{"record_version":1,"colour":"red"}`, "colour"},
+		{"a key outside the schema in a contact", `{"record_version":1,"contacts":[{"name":"N","email":"a@b.example","fax":"1"}]}`, "fax"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			svc := &fakeVendors{}
+
+			got := vendorEngine(svc).call("PATCH", vendorsPath+"/"+vendorRow.String(), c.body)
+
+			assert.Equal(t, 400, got.status, got.body)
+			assert.Equal(t, "VALIDATION_FAILED", got.code())
+			assert.Contains(t, got.fields(), c.field)
+			assert.Empty(t, svc.calls)
+		})
+	}
+
+	t.Run("an empty body object with a version", func(t *testing.T) {
+		svc := &fakeVendors{result: vendors.Result{Vendor: vendorOf()}}
+
+		got := vendorEngine(svc).call("PATCH", vendorsPath+"/"+vendorRow.String(), `{"record_version":3}`)
+
+		assert.Equal(t, 200, got.status)
+		assert.Equal(t, []string{"update"}, svc.calls)
+		assert.EqualValues(t, 3, svc.version)
+		assert.Equal(t, vendor.Fields{}, svc.fields)
+	})
 }
 
 func TestVendorCreateRefusesTheRequestEnvelope(t *testing.T) {

@@ -2,6 +2,8 @@ package trades
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"testing"
 	"time"
@@ -122,6 +124,12 @@ func row(mods ...func(*trade.Trade)) trade.Trade {
 
 func retired(t *trade.Trade) { at := older; t.RetiredAt = &at }
 
+// digest is the SHA-256 an audit entry holds of a field's value, taken over the value's JSON form.
+func digest(json string) string {
+	sum := sha256.Sum256([]byte(json))
+	return hex.EncodeToString(sum[:])
+}
+
 func codeOf(t *testing.T, err error) string {
 	t.Helper()
 	e, ok := errcode.As(err)
@@ -157,6 +165,7 @@ func TestCreateWritesTheTradeAndItsAuditEntryInOneTransactionWithTheKey(t *testi
 	assert.Equal(t, []string{rowID.String(), "7", "1"}, e.KeyParts)
 	assert.Equal(t, stamp, e.OccurredAt)
 	assert.Equal(t, []string{"name"}, e.Metadata["fields"])
+	assert.Equal(t, map[string]string{"name": digest(`"Civil"`)}, e.Metadata["hashes"])
 }
 
 func TestCreateByAProcurementApproverAsksTheCatalogOnceAndAReviewerIsRefused(t *testing.T) {
@@ -217,6 +226,19 @@ func TestCreateRepeatAnswersTheTradeAsItStandsNow(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, res.Replayed)
 	assert.Equal(t, current, res.Trade)
+}
+
+func TestCreateRepeatFailsWhenTheTradeCannotBeReadBack(t *testing.T) {
+	f := newFix(t)
+	f.transaction()
+	f.keys.EXPECT().Find(gomock.Any(), tenant, key.Value).
+		Return(&idempotency.Record{Fingerprint: key.Fingerprint, Result: &idempotency.Result{Status: 201, ID: rowID}}, nil)
+	f.store.EXPECT().Get(gomock.Any(), tenant, rowID).Return(trade.Trade{}, errcode.New(errcode.ServiceUnavailable, ""))
+
+	res, err := f.svc.Create(context.Background(), tenantAdmin, key, "Civil")
+
+	assert.Equal(t, "SERVICE_UNAVAILABLE", codeOf(t, err))
+	assert.Equal(t, Result{}, res, "no stale body and no replay mark")
 }
 
 func TestCreateRepeatedWhileTheFirstRunsMeetsItsNameAndThenReplaysItsKey(t *testing.T) {
@@ -302,6 +324,7 @@ func TestUpdateRenamesTheTradeRaisesTheVersionAndWritesOneAuditEntry(t *testing.
 	assert.Equal(t, "trade.renamed", f.entries[0].Action)
 	assert.Equal(t, []string{rowID.String(), "7", "5"}, f.entries[0].KeyParts)
 	assert.Equal(t, []string{"name"}, f.entries[0].Metadata["fields"])
+	assert.Equal(t, map[string]string{"name": digest(`"Civil works"`)}, f.entries[0].Metadata["hashes"])
 }
 
 func TestAChangeOfCaseOnlyIsARename(t *testing.T) {
@@ -362,6 +385,7 @@ func TestRetireAndRestoreStampAndClearTheRetirement(t *testing.T) {
 	assert.Equal(t, got, res.Trade)
 	assert.Equal(t, "trade.retired", f.entries[0].Action)
 	assert.Equal(t, []string{"retired_at"}, f.entries[0].Metadata["fields"])
+	assert.Equal(t, map[string]string{"retired_at": digest(`"2030-05-06T07:08:09.123456Z"`)}, f.entries[0].Metadata["hashes"], "the name is not noted")
 
 	f = newFix(t)
 	f.stored(row(retired))
@@ -375,6 +399,8 @@ func TestRetireAndRestoreStampAndClearTheRetirement(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, got.RetiredAt)
 	assert.Equal(t, "trade.returned", f.entries[0].Action)
+	assert.Equal(t, []string{"retired_at"}, f.entries[0].Metadata["fields"])
+	assert.Equal(t, map[string]string{"retired_at": digest(`null`)}, f.entries[0].Metadata["hashes"])
 }
 
 func TestWriteRefusalsCheckTheVersionBeforeTheStateAndNameTheCurrentVersion(t *testing.T) {
@@ -459,6 +485,35 @@ func TestWriteReturnsTheFailureOfEachStepOfTheTransaction(t *testing.T) {
 			_, err := f.svc.Update(context.Background(), tenantAdmin, rowID, 4, "Civil works")
 
 			assert.ErrorIs(t, err, errBoom)
+		})
+	}
+}
+
+func TestARenameWhileTheDatabaseIsUnavailableAnswersServiceUnavailable(t *testing.T) {
+	down := errcode.New(errcode.ServiceUnavailable, "")
+	cases := []struct {
+		name string
+		prep func(f *fix)
+	}{
+		{"the first read", func(f *fix) {
+			f.store.EXPECT().Get(gomock.Any(), tenant, rowID).Return(trade.Trade{}, down)
+		}},
+		{"the lock", func(f *fix) {
+			f.stored(row())
+			f.transaction()
+			f.store.EXPECT().Lock(gomock.Any(), tenant, rowID).Return(trade.Trade{}, down)
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFix(t)
+			tc.prep(f)
+
+			_, err := f.svc.Update(context.Background(), tenantAdmin, rowID, 4, "Civil works")
+
+			assert.Equal(t, "SERVICE_UNAVAILABLE", codeOf(t, err))
+			assert.NotContains(t, f.order, "update")
+			assert.Empty(t, f.entries)
 		})
 	}
 }

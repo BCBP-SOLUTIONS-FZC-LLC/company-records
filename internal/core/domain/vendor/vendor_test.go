@@ -160,6 +160,10 @@ func TestApprovalKeysAreWrittenAsLowerCaseUuidsAndANonUuidKeyIsReported(t *testi
 	assert.Equal(t, map[string]string{idA.String(): Approved, idB.String(): NotApproved}, canon)
 	assert.Equal(t, []uuid.UUID{idA, idB}, clients)
 	assert.Equal(t, []string{"also-no", "nope"}, invalid)
+
+	collapsed, _, invalid := CanonicalApprovals(map[string]string{upper: Approved, idA.String(): NotApproved})
+	assert.Equal(t, map[string]string{idA.String(): NotApproved}, collapsed, "two keys of one client in two cases collapse to the later one by sorted key")
+	assert.Empty(t, invalid)
 }
 
 func TestNewClientsAreTheOnesTheVendorHeldNoStatusFor(t *testing.T) {

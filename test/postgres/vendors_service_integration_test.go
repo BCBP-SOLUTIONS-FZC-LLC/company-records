@@ -290,6 +290,10 @@ func TestAVendorOfOneTenantIsInvisibleToAnotherAndReferencesDoNotCrossTenants(t 
 	assert.Equal(t, "VENDOR_NOT_FOUND", codeNameOf(t, err))
 	_, err = f.svc.Archive(ctx, stranger, mine.Vendor.ID, 1)
 	assert.Equal(t, "VENDOR_NOT_FOUND", codeNameOf(t, err))
+	_, err = f.svc.Restore(ctx, stranger, mine.Vendor.ID, 1)
+	assert.Equal(t, "VENDOR_NOT_FOUND", codeNameOf(t, err))
+	_, err = f.svc.Restore(f.ctx(f.tenant), f.procurement(), newID(), 1)
+	assert.Equal(t, "VENDOR_NOT_FOUND", codeNameOf(t, err), "an unknown vendor of the caller's own tenant")
 	page, err := f.svc.List(ctx, stranger, vendor.ListQuery{Limit: 10, IncludeArchived: true})
 	require.NoError(t, err)
 	assert.Empty(t, page.Items)
@@ -614,6 +618,195 @@ func TestARetirementThatCommitsBetweenTheCheckAndTheWriteRefusesTheNewTradeAndWr
 	assert.Equal(t, before.keys, after.keys, "the key is released")
 }
 
+func TestARetirementThatCommitsBetweenTheCheckAndTheWriteOfAnUpdateRefusesTheNewTradeAndWritesNothing(t *testing.T) {
+	f := newVendorsFixture(t)
+	civil := f.newTrade(t, "Civil")
+	created := f.create(t, "Acme", "")
+	before := vendorTallyOf(t, f.tenant)
+	retired := false
+	f.docs.hook = func() {
+		// The document check runs after the trade was read and before the transaction, so the retirement lands between.
+		_, err := f.trades.Retire(f.ctx(f.tenant), f.tenantAdmin(), civil.ID, 1)
+		assert.NoError(t, err)
+		retired = true
+	}
+
+	_, err := f.svc.Update(f.ctx(f.tenant), f.procurement(), created.Vendor.ID, 1,
+		vbody(t, fmt.Sprintf(`{"name":"Renamed","trade_ids":["%s"],"prequalification_document_ids":["%s"]}`, civil.ID, newID())))
+
+	require.True(t, retired, "the retirement ran between the check and the write")
+	assert.Equal(t, "TRADE_REFERENCE_INVALID", codeNameOf(t, err))
+	e, _ := errcode.As(err)
+	assert.Equal(t, []string{civil.ID.String()}, e.Extensions["trade_ids"])
+	after := vendorTallyOf(t, f.tenant)
+	assert.Equal(t, before.links, after.links)
+	assert.Equal(t, before.events, after.events, "no event")
+	name, version, _, _ := vendorRowOf(t, created.Vendor.ID)
+	assert.Equal(t, "Acme", name)
+	assert.EqualValues(t, 1, version)
+}
+
+func TestARenamedTradeReachesItsVendorsByReadAndNotByWrite(t *testing.T) {
+	f := newVendorsFixture(t)
+	civil := f.newTrade(t, "Civil")
+	created := f.create(t, "Acme", fmt.Sprintf(`,"trade_ids":["%s"]`, civil.ID))
+	before := vendorTallyOf(t, f.tenant)
+
+	_, err := f.trades.Update(f.ctx(f.tenant), f.tenantAdmin(), civil.ID, 1, "Civil works")
+	require.NoError(t, err)
+
+	got, err := f.svc.Get(f.ctx(f.tenant), f.procurement(), created.Vendor.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Civil works"}, tradeNames(got.Vendor))
+	assert.EqualValues(t, 1, got.Vendor.RecordVersion)
+	after := vendorTallyOf(t, f.tenant)
+	assert.Equal(t, before.events, after.events, "the rename publishes no event")
+	assert.Equal(t, before.audits+1, after.audits, "only the trade's own audit entry is new")
+	_, version, _, _ := vendorRowOf(t, created.Vendor.ID)
+	assert.EqualValues(t, 1, version)
+}
+
+func TestARenameToANameAnotherVendorHoldsLeavesNoLinkHashEventOrAuditEntry(t *testing.T) {
+	f := newVendorsFixture(t)
+	civil, plant := f.newTrade(t, "Civil"), f.newTrade(t, "Plant")
+	f.create(t, "Acme", "")
+	beta := f.create(t, "Beta", fmt.Sprintf(`,"trade_ids":["%s"],"contacts":[{"name":"Ann","email":"ann@beta.example"}]`, civil.ID))
+	before := vendorTallyOf(t, f.tenant)
+
+	_, err := f.svc.Update(f.ctx(f.tenant), f.procurement(), beta.Vendor.ID, 1,
+		vbody(t, fmt.Sprintf(`{"name":"ACME","trade_ids":["%s"],"contacts":[{"name":"Bob","email":"bob@beta.example"}]}`, plant.ID)))
+
+	assert.Equal(t, "VENDOR_NAME_TAKEN", codeNameOf(t, err))
+	assert.Equal(t, before, vendorTallyOf(t, f.tenant))
+	got, err := pgvendor.NewStore(f.pool).Get(f.ctx(f.tenant), f.tenant, beta.Vendor.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Beta", got.Name)
+	assert.Equal(t, []string{"Civil"}, tradeNames(got))
+	assert.EqualValues(t, 1, got.RecordVersion)
+	assert.Len(t, hashesOf(t, f.tenant, beta.Vendor.ID), 1, "the lookup still holds the first contact's hash")
+}
+
+func TestARepeatOfAVendorCreateWhileTheFirstIsInTheDocumentCheckAnswersInFlight(t *testing.T) {
+	f := newVendorsFixture(t)
+	reached, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	f.docs.hook = func() {
+		once.Do(func() {
+			close(reached)
+			select {
+			case <-release:
+			case <-time.After(30 * time.Second):
+			}
+		})
+	}
+	k := key("key-inflight-v1", "fp-inflight")
+	docs := fmt.Sprintf(`{"name":"Acme","prequalification_document_ids":["%s"]}`, newID())
+	var wg sync.WaitGroup
+	var firstErr error
+	var first vendors.Result
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		first, firstErr = f.svc.Create(f.ctx(f.tenant), f.procurement(), *k, vbody(t, docs))
+	}()
+	<-reached
+
+	_, err := f.svc.Create(f.ctx(f.tenant), f.procurement(), *k, vbody(t, docs))
+	close(release)
+	wg.Wait()
+
+	assert.Equal(t, "IDEMPOTENCY_KEY_IN_FLIGHT", codeNameOf(t, err))
+	require.NoError(t, firstErr)
+	assert.Len(t, f.docs.asked(), 1, "the repeat never reached the document check")
+	assert.Equal(t, 1, vendorTallyOf(t, f.tenant).vendors)
+	assert.Equal(t, "Acme", first.Vendor.Name)
+}
+
+func TestAKeyServiceThatIsDownAnswersEncryptionUnavailableAndWritesNothing(t *testing.T) {
+	f := newVendorsFixture(t)
+	ctx, proc := f.ctx(f.tenant), f.procurement()
+	k := key("key-replay-down-v1", "fp-replay-down")
+	contacts := `,"contacts":[{"name":"Ann","email":"ann@acme.example"}],"notes":"private"`
+	sealedVendor := f.create(t, "Acme", contacts)
+	plain := f.create(t, "Plain", "")
+	_, err := f.svc.Create(ctx, proc, *k, vbody(t, `{"name":"Keyed"`+contacts+`}`))
+	require.NoError(t, err)
+	before := vendorTallyOf(t, f.tenant)
+	down := errcode.New(errcode.EncryptionUnavailable, "")
+	f.crypto.encryptErr, f.crypto.decryptErr = down, down
+
+	calls := map[string]func() error{
+		"a create with contacts": func() error {
+			_, err := f.svc.Create(ctx, proc, *key("key-new-down-v1", "fp-new"), vbody(t, `{"name":"New"`+contacts+`}`))
+			return err
+		},
+		"an update of the contacts": func() error {
+			_, err := f.svc.Update(ctx, proc, sealedVendor.Vendor.ID, 1, vbody(t, `{"contacts":[{"name":"Bob","email":"bob@acme.example"}]}`))
+			return err
+		},
+		"a rename of a vendor with an object": func() error {
+			_, err := f.svc.Update(ctx, proc, sealedVendor.Vendor.ID, 1, vbody(t, `{"name":"Acme Ltd"}`))
+			return err
+		},
+		"an archive of a vendor with an object": func() error {
+			_, err := f.svc.Archive(ctx, proc, sealedVendor.Vendor.ID, 1)
+			return err
+		},
+		"a replay of a create": func() error {
+			_, err := f.svc.Create(ctx, proc, *k, vbody(t, `{"name":"Keyed"`+contacts+`}`))
+			return err
+		},
+	}
+	for name, call := range calls {
+		assert.Equal(t, "ENCRYPTION_UNAVAILABLE", codeNameOf(t, call()), name)
+	}
+
+	assert.Equal(t, before, vendorTallyOf(t, f.tenant))
+	name, version, _, archived := vendorRowOf(t, sealedVendor.Vendor.ID)
+	assert.Equal(t, "Acme", name)
+	assert.EqualValues(t, 1, version)
+	assert.False(t, archived)
+	_, err = f.svc.Update(ctx, proc, plain.Vendor.ID, 1, vbody(t, `{"name":"Plain Ltd"}`))
+	require.NoError(t, err, "a vendor with no object needs no decryption")
+	_, err = f.svc.Archive(ctx, proc, plain.Vendor.ID, 2)
+	require.NoError(t, err)
+}
+
+func TestAFailingEventOrAuditEntryRollsBackAnArchiveAndARestore(t *testing.T) {
+	boom := errors.New("boom")
+	cases := []struct {
+		name string
+		set  func(f *vendorsFixture)
+	}{
+		{"the restore epoch cannot be read", func(f *vendorsFixture) { f.faults.epoch = boom }},
+		{"the event fails", func(f *vendorsFixture) { f.faults.outbox = boom }},
+		{"the audit entry fails", func(f *vendorsFixture) { f.faults.audit = boom }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newVendorsFixture(t)
+			live, shelved := f.create(t, "Live", ""), f.create(t, "Shelved", "")
+			_, err := f.svc.Archive(f.ctx(f.tenant), f.procurement(), shelved.Vendor.ID, 1)
+			require.NoError(t, err)
+			before := vendorTallyOf(t, f.tenant)
+			c.set(f)
+
+			_, err = f.svc.Archive(f.ctx(f.tenant), f.procurement(), live.Vendor.ID, 1)
+			assert.ErrorIs(t, err, boom)
+			_, err = f.svc.Restore(f.ctx(f.tenant), f.procurement(), shelved.Vendor.ID, 2)
+			assert.ErrorIs(t, err, boom)
+
+			assert.Equal(t, before, vendorTallyOf(t, f.tenant))
+			_, liveVersion, _, liveArchived := vendorRowOf(t, live.Vendor.ID)
+			assert.EqualValues(t, 1, liveVersion)
+			assert.False(t, liveArchived)
+			_, shelvedVersion, _, shelvedArchived := vendorRowOf(t, shelved.Vendor.ID)
+			assert.EqualValues(t, 2, shelvedVersion)
+			assert.True(t, shelvedArchived)
+		})
+	}
+}
+
 func TestARetirementWaitsForAVendorWriteThatHoldsTheTradeAndTheVendorKeepsIt(t *testing.T) {
 	f := newVendorsFixture(t)
 	civil := f.newTrade(t, "Civil")
@@ -650,6 +843,18 @@ func TestARetirementWaitsForAVendorWriteThatHoldsTheTradeAndTheVendorKeepsIt(t *
 	other := f.create(t, "Beta", "")
 	_, err = f.svc.Update(f.ctx(f.tenant), f.procurement(), other.Vendor.ID, 1, vbody(t, fmt.Sprintf(`{"trade_ids":["%s"]}`, civil.ID)))
 	assert.Equal(t, "TRADE_REFERENCE_INVALID", codeNameOf(t, err))
+}
+
+func TestTwoApprovalKeysOfOneClientDifferingInCaseCollapseToOneAndTheClientFilterFindsIt(t *testing.T) {
+	f := newVendorsFixture(t)
+	acme := f.newClient(t, f.tenant, "Acme Corp")
+	created := f.create(t, "Beta", fmt.Sprintf(`,"client_approvals":{"%s":"approved","%s":"not_approved"}`, strings.ToUpper(acme.String()), acme))
+
+	assert.Equal(t, map[string]string{acme.String(): vendor.NotApproved}, created.Vendor.ClientApprovals)
+	page, err := f.svc.List(f.ctx(f.tenant), f.procurement(), vendor.ListQuery{Limit: 10, ClientID: &acme, Approval: vendor.NotApproved})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	assert.Equal(t, created.Vendor.ID, page.Items[0].ID)
 }
 
 func TestAnArchivedVendorIsEditedAndStaysArchived(t *testing.T) {
