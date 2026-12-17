@@ -98,7 +98,7 @@ func (s *Service) Create(ctx context.Context, id identity.Identity, key *write.K
 	c.Ciphertext = sealed.ciphertext
 	ch := client.Changes(client.Client{}, c, client.ProtectedChanges(client.Protected{}, held))
 
-	res, replayed, err := s.d.Run.Local(ctx, id.TenantID, key, func(ctx context.Context) (idempotency.Result, error) {
+	effect := func(ctx context.Context) (idempotency.Result, error) {
 		if err := s.d.Store.Insert(ctx, c); err != nil {
 			return idempotency.Result{}, err
 		}
@@ -111,7 +111,13 @@ func (s *Service) Create(ctx context.Context, id identity.Identity, key *write.K
 			return idempotency.Result{}, err
 		}
 		return idempotency.Result{Status: 201, ID: rowID}, nil
-	})
+	}
+	res, replayed, err := s.d.Run.Local(ctx, id.TenantID, key, effect)
+	if key != nil && nameTaken(err) {
+		// A request that repeats the key while the first is still running meets the first one's name before it can
+		// meet its key. The first has committed by now, so the key answers (LLD §4.3 item 4).
+		res, replayed, err = s.d.Run.Local(ctx, id.TenantID, key, effect)
+	}
 	if err != nil {
 		return Result{}, err
 	}
@@ -127,6 +133,11 @@ func (s *Service) Create(ctx context.Context, id identity.Identity, key *write.K
 		return Result{}, err
 	}
 	return Result{Client: current, Protected: &held, Replayed: true}, nil
+}
+
+func nameTaken(err error) bool {
+	e, ok := errcode.As(err)
+	return ok && e.Code == errcode.ClientNameTaken
 }
 
 func (s *Service) Update(ctx context.Context, id identity.Identity, clientID uuid.UUID, version int64, f client.Fields) (Result, error) {

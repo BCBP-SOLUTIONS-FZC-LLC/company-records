@@ -394,15 +394,22 @@ func TestCreateReturnsTheFailureOfAnyStepOfTheTransaction(t *testing.T) {
 		t.Run(failing, func(t *testing.T) {
 			f := newFix(t)
 			f.departments()
-			f.transaction()
-			f.keys.EXPECT().Find(gomock.Any(), tenant, key.Value).Return(nil, nil)
+			// A taken name under a key is tried once more, because it may be the first request of the same key.
+			runs := 1
+			if i == 0 {
+				runs = 2
+			}
+			for range runs {
+				f.transaction()
+			}
+			f.keys.EXPECT().Find(gomock.Any(), tenant, key.Value).Return(nil, nil).Times(runs)
 			result := func(step int, err error) error {
 				if i == step {
 					return err
 				}
 				return nil
 			}
-			f.store.EXPECT().Insert(gomock.Any(), gomock.Any()).Return(result(0, errcode.New(errcode.ClientNameTaken, "")))
+			f.store.EXPECT().Insert(gomock.Any(), gomock.Any()).Return(result(0, errcode.New(errcode.ClientNameTaken, ""))).Times(runs)
 			if i > 0 {
 				f.contacts.EXPECT().Replace(gomock.Any(), tenant, port.KindClient, rowID, gomock.Any()).Return(result(1, boom))
 			}
@@ -447,6 +454,37 @@ func TestCreateRepeatAnswersTheRecordAsItStandsNow(t *testing.T) {
 	assert.EqualValues(t, 9, res.Client.RecordVersion)
 	require.NotNil(t, res.Protected)
 	assert.Equal(t, "Ann", res.Protected.Contacts[0].Name)
+}
+
+func TestCreateRepeatedWhileTheFirstRunsMeetsItsNameAndThenReplaysItsKey(t *testing.T) {
+	f := newFix(t)
+	f.departments()
+	f.transaction()
+	f.transaction()
+	gomock.InOrder(
+		f.keys.EXPECT().Find(gomock.Any(), tenant, key.Value).Return(nil, nil),
+		f.keys.EXPECT().Find(gomock.Any(), tenant, key.Value).
+			Return(&idempotency.Record{Fingerprint: key.Fingerprint, Result: &idempotency.Result{Status: 201, ID: rowID}}, nil),
+	)
+	f.store.EXPECT().Insert(gomock.Any(), gomock.Any()).Return(errcode.New(errcode.ClientNameTaken, ""))
+	f.stored(row())
+
+	res, err := f.svc.Create(context.Background(), bdUser, key, body(t, `{"name":"Acme","kind":"owner"}`))
+
+	require.NoError(t, err)
+	assert.True(t, res.Replayed)
+	assert.Equal(t, rowID, res.Client.ID)
+}
+
+func TestCreateWithNoKeyAnswersATakenNameAtOnce(t *testing.T) {
+	f := newFix(t)
+	f.departments()
+	f.transaction()
+	f.store.EXPECT().Insert(gomock.Any(), gomock.Any()).Return(errcode.New(errcode.ClientNameTaken, ""))
+
+	_, err := f.svc.Create(context.Background(), bdUser, nil, body(t, `{"name":"Acme","kind":"owner"}`))
+
+	assert.Equal(t, "CLIENT_NAME_TAKEN", codeOf(t, err))
 }
 
 func TestCreateWithAKeyOfAnotherRequestIsRefused(t *testing.T) {
