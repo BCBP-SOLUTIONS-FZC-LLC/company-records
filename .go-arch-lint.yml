@@ -51,6 +51,18 @@ components:
     in:
       - internal/adapter/outbound/postgres/idempotency
       - internal/adapter/outbound/postgres/idempotency/sqlcgen
+  pg_client:
+    in:
+      - internal/adapter/outbound/postgres/client
+      - internal/adapter/outbound/postgres/client/sqlcgen
+  pg_contact:
+    in:
+      - internal/adapter/outbound/postgres/contact
+      - internal/adapter/outbound/postgres/contact/sqlcgen
+  pg_state:
+    in:
+      - internal/adapter/outbound/postgres/state
+      - internal/adapter/outbound/postgres/state/sqlcgen
   mocks:
     in: internal/core/port/mocks
   migrations:
@@ -72,6 +84,7 @@ deps:
     anyVendorDeps: true
     mayDependOn:
       - port
+      - service
   config:
     anyVendorDeps: true
   apispec:
@@ -119,6 +132,24 @@ deps:
     mayDependOn:
       - pg
       - pg_idempotency
+      - port
+  pg_client:
+    anyVendorDeps: true
+    mayDependOn:
+      - pg
+      - pg_client
+      - port
+  pg_contact:
+    anyVendorDeps: true
+    mayDependOn:
+      - pg
+      - pg_contact
+      - port
+  pg_state:
+    anyVendorDeps: true
+    mayDependOn:
+      - pg
+      - pg_state
       - port
   mocks:
     anyVendorDeps: true

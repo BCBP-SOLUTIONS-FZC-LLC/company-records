@@ -27,3 +27,36 @@ sql:
         sql_package: pgx/v5
         emit_db_tags: true
         emit_empty_slices: true
+  - name: client
+    engine: postgresql
+    schema: db/migrations
+    queries: db/queries/client
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/adapter/outbound/postgres/client/sqlcgen
+        sql_package: pgx/v5
+        emit_db_tags: true
+        emit_empty_slices: true
+  - name: contact
+    engine: postgresql
+    schema: db/migrations
+    queries: db/queries/contact
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/adapter/outbound/postgres/contact/sqlcgen
+        sql_package: pgx/v5
+        emit_db_tags: true
+        emit_empty_slices: true
+  - name: state
+    engine: postgresql
+    schema: db/migrations
+    queries: db/queries/state
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/adapter/outbound/postgres/state/sqlcgen
+        sql_package: pgx/v5
+        emit_db_tags: true
+        emit_empty_slices: true
