@@ -11,8 +11,10 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/peer"
 )
 
-// ReadEpoch reads the highest restore epoch ever published (LLD §9.1 step 3). An entry that does not exist yet is
-// epoch 0.
+// ErrNoEpoch marks a missing entry, which is seeded before the first deployment (LLD §8.1 item 2).
+var ErrNoEpoch = errors.New("the restore epoch entry does not exist")
+
+// ReadEpoch reads the highest restore epoch ever published (LLD §9.1 step 3).
 func (c *Client) ReadEpoch(ctx context.Context) (int, error) {
 	var resp struct {
 		Data struct {
@@ -26,7 +28,7 @@ func (c *Client) ReadEpoch(ctx context.Context) (int, error) {
 	var se *peer.StatusError
 	switch {
 	case errors.As(err, &se) && se.Status == http.StatusNotFound:
-		return 0, nil
+		return 0, ErrNoEpoch
 	case err != nil:
 		return 0, err
 	}

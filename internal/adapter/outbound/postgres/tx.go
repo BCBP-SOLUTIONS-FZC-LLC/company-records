@@ -89,7 +89,7 @@ func (t *Transactor) run(ctx context.Context, fn func(ctx context.Context) error
 }
 
 // classify gives a database error its catalogue code. A deadlock or lock timeout that survived the retries is the
-// service's own wait, answered 503 (LLD §3.10).
+// service's own wait, answered 503 (LLD §3.10), and so is a statement timeout (LLD §7.3).
 func (t *Transactor) classify(err error) error {
 	switch {
 	case err == nil:
@@ -101,7 +101,7 @@ func (t *Transactor) classify(err error) error {
 	case pgcommon.IsRLSViolation(err):
 		t.metrics.SecurityEvent("tenancy_violation")
 		return errcode.Wrap(errcode.InternalError, "", err)
-	case pgcommon.IsDeadlock(err), pgcommon.IsLockNotAvailable(err), pgcommon.IsUnavailable(err):
+	case pgcommon.IsDeadlock(err), pgcommon.IsLockNotAvailable(err), pgcommon.IsQueryCanceled(err), pgcommon.IsUnavailable(err):
 		return errcode.Wrap(errcode.ServiceUnavailable, "", err)
 	}
 	return fmt.Errorf("transaction: %w", err)

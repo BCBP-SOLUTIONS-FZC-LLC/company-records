@@ -91,6 +91,8 @@ func TestDecodeJSON(t *testing.T) {
 		"bad embedded UUID": {`{"ref":"zz"}`, "ref"},
 		"syntax error":      {`{`, ""},
 		"two values":        {`{} {}`, ""},
+		"a stray brace":     {`{}}`, ""},
+		"a stray bracket":   {`{}]`, ""},
 	}
 	for name, tt := range tests {
 		var p payload

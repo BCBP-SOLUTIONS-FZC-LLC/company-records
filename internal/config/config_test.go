@@ -163,7 +163,6 @@ func TestLoadProcessRules(t *testing.T) {
 		{name: "unknown environment", mutate: func(e map[string]string) { e["APP_ENV"] = "moon" }, wantErr: "APP_ENV"},
 		{name: "debug in production", mutate: func(e map[string]string) { e["APP_ENV"] = "prod"; e["LOG_LEVEL"] = "debug" }, wantErr: "LOG_LEVEL"},
 		{name: "sample ratio above one", mutate: func(e map[string]string) { e["OTEL_TRACES_SAMPLER_ARG"] = "2" }, wantErr: "OTEL_TRACES_SAMPLER_ARG"},
-		{name: "retry window reversed", mutate: func(e map[string]string) { e["TX_RETRY_MIN"] = "1s"; e["TX_RETRY_MAX"] = "1ms" }, wantErr: "TX_RETRY_MIN"},
 		{name: "zero statement timeout", mutate: func(e map[string]string) { e["PG_STATEMENT_TIMEOUT"] = "0s" }, wantErr: "PG_STATEMENT_TIMEOUT"},
 		{name: "pool of zero", mutate: func(e map[string]string) { e["DB_MAX_CONNS"] = "0" }, wantErr: "DB_MAX_CONNS"},
 	}

@@ -333,6 +333,31 @@ func TestRemote_EffectError_ReleasesTheKey(t *testing.T) {
 	assert.Empty(t, keys.rows)
 }
 
+// liveKeys refuses to release under a request that has ended, as the database does.
+type liveKeys struct{ *fakeKeys }
+
+func (l liveKeys) Release(ctx context.Context, t uuid.UUID, k string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return l.fakeKeys.Release(ctx, t, k)
+}
+
+func TestRemote_CallerGoneDuringTheCall_StillReleasesTheKey(t *testing.T) {
+	keys := newKeys()
+	r := NewRunner(fakeTx{keys}, liveKeys{keys}, clock{now})
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+
+	_, _, err := r.Remote(ctx, tenant, key, remote(func(ctx context.Context, _ bool) error {
+		leave()
+		return ctx.Err()
+	}))
+
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, keys.rows, "a repeat runs at once (LLD §4.3 item 4)")
+}
+
 // failingRelease cannot delete the row.
 type failingRelease struct{ *fakeKeys }
 

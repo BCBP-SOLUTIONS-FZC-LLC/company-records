@@ -152,12 +152,16 @@ func (r *Runner) Remote(ctx context.Context, tenantID uuid.UUID, key Key, op Rem
 	return res, replayed, nil
 }
 
+const releaseTimeout = 2 * time.Second
+
 // release deletes the leased row of a request that failed, so a repeat runs from the start instead of waiting out
-// the lease.
+// the lease. It outlives a caller that has gone, whose repeat is the likeliest one.
 func (r *Runner) release(ctx context.Context, tenantID uuid.UUID, key string, cause error) error {
 	if e, ok := errcode.As(cause); ok && (e.Code == errcode.IdempotencyKeyInFlight || e.Code == errcode.IdempotencyKeyReused) {
 		return cause
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
 	if err := r.tx.RunInTx(ctx, func(ctx context.Context) error { return r.keys.Release(ctx, tenantID, key) }); err != nil {
 		return errors.Join(cause, err)
 	}
