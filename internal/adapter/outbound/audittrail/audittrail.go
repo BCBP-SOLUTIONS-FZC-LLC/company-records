@@ -10,7 +10,6 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit/pkg/audit"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit/pkg/auditoutbox"
 	auditconfig "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit/pkg/config"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
@@ -39,7 +38,7 @@ func NewEnqueuer(cfg auditconfig.Config, log port.Logger) (*auditoutbox.Enqueuer
 // NewDelivery builds the runner that delivers the buffered entries on the drainer pool. NewRunner itself refuses a
 // pool whose role cannot read every tenant's entries (LLD §6.1 item 4). The runner delivers nothing while
 // AUDIT_LOG_BASE_URL is unset.
-func NewDelivery(cfg auditconfig.Config, drainer *pgcommon.Pool, enq *auditoutbox.Enqueuer, log port.Logger) (*auditoutbox.Runner, error) {
+func NewDelivery(cfg auditconfig.Config, drainer *postgres.Pool, enq *auditoutbox.Enqueuer, log port.Logger) (*auditoutbox.Runner, error) {
 	client, err := cfg.NewClient(log)
 	if err != nil {
 		return nil, fmt.Errorf("audit client: %w", err)
@@ -53,7 +52,7 @@ func NewDelivery(cfg auditconfig.Config, drainer *pgcommon.Pool, enq *auditoutbo
 
 // CheckEnqueueAccess refuses a pool whose role cannot insert into the buffer, which the library would otherwise hide
 // (LLD §6.1 item 4).
-func CheckEnqueueAccess(ctx context.Context, app *pgcommon.Pool) error {
+func CheckEnqueueAccess(ctx context.Context, app *postgres.Pool) error {
 	if err := auditoutbox.CheckEnqueueAccess(ctx, app); err != nil {
 		return fmt.Errorf("audit enqueue access: %w", err)
 	}

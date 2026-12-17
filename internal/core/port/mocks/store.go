@@ -123,6 +123,21 @@ func (mr *MockIdempotencyStoreMockRecorder) Complete(ctx, tenantID, key, result 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Complete", reflect.TypeOf((*MockIdempotencyStore)(nil).Complete), ctx, tenantID, key, result)
 }
 
+// Find mocks base method.
+func (m *MockIdempotencyStore) Find(ctx context.Context, tenantID uuid.UUID, key string) (*idempotency.Record, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Find", ctx, tenantID, key)
+	ret0, _ := ret[0].(*idempotency.Record)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Find indicates an expected call of Find.
+func (mr *MockIdempotencyStoreMockRecorder) Find(ctx, tenantID, key any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockIdempotencyStore)(nil).Find), ctx, tenantID, key)
+}
+
 // InsertCompleted mocks base method.
 func (m *MockIdempotencyStore) InsertCompleted(ctx context.Context, tenantID uuid.UUID, key, fingerprint string, result idempotency.Result) (*idempotency.Record, error) {
 	m.ctrl.T.Helper()
@@ -151,6 +166,21 @@ func (m *MockIdempotencyStore) Lease(ctx context.Context, tenantID uuid.UUID, ke
 func (mr *MockIdempotencyStoreMockRecorder) Lease(ctx, tenantID, key, fingerprint, leaseUntil any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Lease", reflect.TypeOf((*MockIdempotencyStore)(nil).Lease), ctx, tenantID, key, fingerprint, leaseUntil)
+}
+
+// Lock mocks base method.
+func (m *MockIdempotencyStore) Lock(ctx context.Context, tenantID uuid.UUID, key string) (*idempotency.Record, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Lock", ctx, tenantID, key)
+	ret0, _ := ret[0].(*idempotency.Record)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Lock indicates an expected call of Lock.
+func (mr *MockIdempotencyStoreMockRecorder) Lock(ctx, tenantID, key any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Lock", reflect.TypeOf((*MockIdempotencyStore)(nil).Lock), ctx, tenantID, key)
 }
 
 // Release mocks base method.

@@ -1,0 +1,254 @@
+# Company Records Service alert and recording rules (LLD §7.4).
+# Severity page pages the on-call engineer; severity ticket opens a ticket.
+# Availability is 99.9 percent (budget 0.001); read p99 300 ms and write p99 1 s (budget 0.01).
+# Burn rates follow the platform reference: 14.4x over 1h and 5m pages, 6x over 6h and 30m opens a ticket.
+groups:
+- name: company-records-sli
+  rules:
+  - record: company_records:availability_error_ratio:rate5m
+    expr: |
+      sum by (domain, service, environment) (rate(platform_http_requests_total{service="company-records",status_class="5xx",route!~"/healthz|/readyz|/metrics"}[5m]))
+      / sum by (domain, service, environment) (rate(platform_http_requests_total{service="company-records",route!~"/healthz|/readyz|/metrics"}[5m]))
+  - record: company_records:read_slow_ratio:rate5m
+    expr: |
+      1 - (
+        sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_bucket{service="company-records",method="GET",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records",le="0.3"}[5m]))
+        / sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_count{service="company-records",method="GET",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records"}[5m]))
+      )
+  - record: company_records:write_slow_ratio:rate5m
+    expr: |
+      1 - (
+        sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_bucket{service="company-records",method=~"POST|PATCH|DELETE",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records",le="1"}[5m]))
+        / sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_count{service="company-records",method=~"POST|PATCH|DELETE",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records"}[5m]))
+      )
+  - record: company_records:availability_error_ratio:rate30m
+    expr: |
+      sum by (domain, service, environment) (rate(platform_http_requests_total{service="company-records",status_class="5xx",route!~"/healthz|/readyz|/metrics"}[30m]))
+      / sum by (domain, service, environment) (rate(platform_http_requests_total{service="company-records",route!~"/healthz|/readyz|/metrics"}[30m]))
+  - record: company_records:read_slow_ratio:rate30m
+    expr: |
+      1 - (
+        sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_bucket{service="company-records",method="GET",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records",le="0.3"}[30m]))
+        / sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_count{service="company-records",method="GET",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records"}[30m]))
+      )
+  - record: company_records:write_slow_ratio:rate30m
+    expr: |
+      1 - (
+        sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_bucket{service="company-records",method=~"POST|PATCH|DELETE",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records",le="1"}[30m]))
+        / sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_count{service="company-records",method=~"POST|PATCH|DELETE",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records"}[30m]))
+      )
+  - record: company_records:availability_error_ratio:rate1h
+    expr: |
+      sum by (domain, service, environment) (rate(platform_http_requests_total{service="company-records",status_class="5xx",route!~"/healthz|/readyz|/metrics"}[1h]))
+      / sum by (domain, service, environment) (rate(platform_http_requests_total{service="company-records",route!~"/healthz|/readyz|/metrics"}[1h]))
+  - record: company_records:read_slow_ratio:rate1h
+    expr: |
+      1 - (
+        sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_bucket{service="company-records",method="GET",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records",le="0.3"}[1h]))
+        / sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_count{service="company-records",method="GET",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records"}[1h]))
+      )
+  - record: company_records:write_slow_ratio:rate1h
+    expr: |
+      1 - (
+        sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_bucket{service="company-records",method=~"POST|PATCH|DELETE",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records",le="1"}[1h]))
+        / sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_count{service="company-records",method=~"POST|PATCH|DELETE",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records"}[1h]))
+      )
+  - record: company_records:availability_error_ratio:rate6h
+    expr: |
+      sum by (domain, service, environment) (rate(platform_http_requests_total{service="company-records",status_class="5xx",route!~"/healthz|/readyz|/metrics"}[6h]))
+      / sum by (domain, service, environment) (rate(platform_http_requests_total{service="company-records",route!~"/healthz|/readyz|/metrics"}[6h]))
+  - record: company_records:read_slow_ratio:rate6h
+    expr: |
+      1 - (
+        sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_bucket{service="company-records",method="GET",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records",le="0.3"}[6h]))
+        / sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_count{service="company-records",method="GET",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records"}[6h]))
+      )
+  - record: company_records:write_slow_ratio:rate6h
+    expr: |
+      1 - (
+        sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_bucket{service="company-records",method=~"POST|PATCH|DELETE",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records",le="1"}[6h]))
+        / sum by (domain, service, environment) (rate(platform_http_request_duration_seconds_count{service="company-records",method=~"POST|PATCH|DELETE",status_class!="5xx",route!~"/healthz|/readyz|/metrics|/api/v1/internal/tenants/:tenant_id/records"}[6h]))
+      )
+  - record: company_records:dependency_calls:increase10m
+    expr: |
+      sum by (domain, service, environment, dependency) (increase(platform_dependency_request_seconds_count{service="company-records"}[10m]))
+  - record: company_records:dependency_error_ratio:rate10m
+    expr: |
+      sum by (domain, service, environment, dependency) (rate(platform_dependency_request_seconds_count{service="company-records",outcome="error"}[10m]))
+      / sum by (domain, service, environment, dependency) (rate(platform_dependency_request_seconds_count{service="company-records"}[10m]))
+- name: company-records-alerts
+  rules:
+  - alert: CompanyRecordsAvailabilityFastBurn
+    expr: |
+      company_records:availability_error_ratio:rate1h > (14.4 * 0.001)
+      and company_records:availability_error_ratio:rate5m > (14.4 * 0.001)
+    for: 2m
+    labels:
+      severity: page
+    annotations:
+      summary: Company Records Availability objective is burning its error budget 14.4x too fast ({{ $labels.environment }})
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#availability
+  - alert: CompanyRecordsAvailabilitySlowBurn
+    expr: |
+      company_records:availability_error_ratio:rate6h > (6 * 0.001)
+      and company_records:availability_error_ratio:rate30m > (6 * 0.001)
+    for: 15m
+    labels:
+      severity: ticket
+    annotations:
+      summary: Company Records Availability objective is burning its error budget 6x too fast ({{ $labels.environment }})
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#availability
+  - alert: CompanyRecordsReadLatencyFastBurn
+    expr: |
+      company_records:read_slow_ratio:rate1h > (14.4 * 0.01)
+      and company_records:read_slow_ratio:rate5m > (14.4 * 0.01)
+    for: 2m
+    labels:
+      severity: page
+    annotations:
+      summary: Company Records ReadLatency objective is burning its error budget 14.4x too fast ({{ $labels.environment }})
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#latency
+  - alert: CompanyRecordsReadLatencySlowBurn
+    expr: |
+      company_records:read_slow_ratio:rate6h > (6 * 0.01)
+      and company_records:read_slow_ratio:rate30m > (6 * 0.01)
+    for: 15m
+    labels:
+      severity: ticket
+    annotations:
+      summary: Company Records ReadLatency objective is burning its error budget 6x too fast ({{ $labels.environment }})
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#latency
+  - alert: CompanyRecordsWriteLatencyFastBurn
+    expr: |
+      company_records:write_slow_ratio:rate1h > (14.4 * 0.01)
+      and company_records:write_slow_ratio:rate5m > (14.4 * 0.01)
+    for: 2m
+    labels:
+      severity: page
+    annotations:
+      summary: Company Records WriteLatency objective is burning its error budget 14.4x too fast ({{ $labels.environment }})
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#latency
+  - alert: CompanyRecordsWriteLatencySlowBurn
+    expr: |
+      company_records:write_slow_ratio:rate6h > (6 * 0.01)
+      and company_records:write_slow_ratio:rate30m > (6 * 0.01)
+    for: 15m
+    labels:
+      severity: ticket
+    annotations:
+      summary: Company Records WriteLatency objective is burning its error budget 6x too fast ({{ $labels.environment }})
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#latency
+  - alert: CompanyRecordsCrossTenantViolation
+    expr: |
+      sum by (domain, service, environment) (increase(tender_management_company_records_security_events_total{service="company-records",event="tenancy_violation"}[5m])) > 0
+    labels:
+      severity: page
+    annotations:
+      summary: A cross-tenant access was refused by row-level security
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#tenancy-violation
+  - alert: CompanyRecordsKeyStoreUnavailable
+    expr: |
+      company_records:dependency_error_ratio:rate10m{dependency="openbao"} > 0.5
+      and on (domain, service, environment, dependency) company_records:dependency_calls:increase10m{dependency="openbao"} >= 10
+    for: 5m
+    labels:
+      severity: page
+    annotations:
+      summary: More than half of the calls to the transit engine fail
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#key-store
+  - alert: CompanyRecordsErasureKeyMissing
+    expr: |
+      sum by (domain, service, environment) (increase(tender_management_company_records_erasure_key_missing_total{service="company-records"}[10m])) > 0
+    labels:
+      severity: page
+    annotations:
+      summary: A decryption found a tenant's erasure key absent
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#erasure-key-missing
+  - alert: CompanyRecordsCatalogCodeMissing
+    expr: |
+      sum by (domain, service, environment, code) (increase(tender_management_company_records_catalog_code_missing_total{service="company-records"}[30m])) > 0
+    labels:
+      severity: ticket
+    annotations:
+      summary: The Catalog no longer knows the department code {{ $labels.code }}
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#catalog-code
+  - alert: CompanyRecordsPeerIdentityRefused
+    expr: |
+      sum by (domain, service, environment, dependency, code) (increase(tender_management_company_records_peer_unmapped_errors_total{service="company-records"}[10m])) > 0
+    labels:
+      severity: page
+    annotations:
+      summary: '{{ $labels.dependency }} answered {{ $labels.code }}; the service may be sending the wrong identity'
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#peer-identity
+  - alert: CompanyRecordsDocumentCheckDegraded
+    expr: |
+      company_records:dependency_error_ratio:rate10m{dependency="tender-service"} > 0.5
+      and on (domain, service, environment, dependency) company_records:dependency_calls:increase10m{dependency="tender-service"} >= 10
+    for: 10m
+    labels:
+      severity: ticket
+    annotations:
+      summary: More than half of the document checks against the Tender Service fail
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#document-check
+  - alert: CompanyRecordsOutboxStuck
+    expr: |
+      max by (domain, service, environment) (platform_outbox_oldest_pending_age_seconds{service="company-records"}) > 300
+    for: 1m
+    labels:
+      severity: ticket
+    annotations:
+      summary: The oldest unpublished Company Records event is older than 5 minutes
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#outbox-stuck
+  - alert: CompanyRecordsAuditDeliveryStuck
+    expr: |
+      max by (domain, service, environment) (platform_audit_oldest_pending_age_seconds{service="company-records"}) > 900
+    for: 1m
+    labels:
+      severity: ticket
+    annotations:
+      summary: The oldest undelivered audit entry is older than 15 minutes
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#audit-delivery
+  - alert: CompanyRecordsContactRehashBehind
+    expr: |
+      max by (domain, service, environment) (tender_management_company_records_contact_hash_stale_tenants{service="company-records"}) > 0
+    for: 48h
+    labels:
+      severity: ticket
+    annotations:
+      summary: A tenant still holds contact hashes under an earlier key version
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#contact-rehash
+  - alert: CompanyRecordsJobStale
+    expr: |
+      (time() - max by (domain, service, environment, cronjob) (tender_management_company_records_job_last_success_timestamp_seconds{service="company-records"}))
+      > on (domain, service, environment, cronjob) max by (domain, service, environment, cronjob) (tender_management_company_records_job_stale_after_seconds{service="company-records"})
+    labels:
+      severity: ticket
+    annotations:
+      summary: The CronJob {{ $labels.cronjob }} has not succeeded within its stale-after time
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#job-stale
+  - alert: CompanyRecordsJobNeverSucceeded
+    expr: |
+      (time() - min by (domain, service, environment, cronjob) (min_over_time(timestamp(tender_management_company_records_job_interval_seconds{service="company-records"})[15d:15m])))
+      > on (domain, service, environment, cronjob) 2 * max by (domain, service, environment, cronjob) (tender_management_company_records_job_interval_seconds{service="company-records"})
+      unless on (domain, service, environment, cronjob) tender_management_company_records_job_last_success_timestamp_seconds{service="company-records"}
+    labels:
+      severity: ticket
+    annotations:
+      summary: The CronJob {{ $labels.cronjob }} has run for two intervals without a success
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#job-stale
+  - alert: CompanyRecordsCronJobRunFailed
+    expr: |
+      max by (namespace, job_name) (kube_job_status_failed{namespace="tender-app",job_name=~"company-records-.+",job_name!~"company-records-migrate.*"}) > 0
+    labels:
+      severity: ticket
+    annotations:
+      summary: Kubernetes reports the failed Job {{ $labels.job_name }} of a Company Records CronJob
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#job-stale
+  - alert: CompanyRecordsPodRestarting
+    expr: |
+      sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace="tender-app",container="company-records"}[30m])) > 3
+    labels:
+      severity: ticket
+    annotations:
+      summary: The Company Records pod {{ $labels.pod }} restarted more than 3 times in 30 minutes
+      runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#pod-restarting

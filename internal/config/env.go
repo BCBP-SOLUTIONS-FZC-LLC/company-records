@@ -23,10 +23,9 @@ func MapSource(m map[string]string) Source {
 func OSSource() Source { return os.LookupEnv }
 
 type reader struct {
-	src      Source
-	missing  []string
-	invalid  []string
-	warnings []string
+	src     Source
+	missing []string
+	invalid []string
 }
 
 func (r *reader) raw(name string) (string, bool) {

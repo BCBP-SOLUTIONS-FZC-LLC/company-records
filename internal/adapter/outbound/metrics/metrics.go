@@ -21,8 +21,6 @@ const maxLabelValues = 50
 // LabelCronJob is the grouping label the Pushgateway adds to every series a CronJob pushes.
 const LabelCronJob = "cronjob"
 
-const prefix = "tender_management_company_records_"
-
 type Metrics struct {
 	securityEvents, peerUnmapped, catalogMissing, documentRefusals, idempotency, jobItems *gincommon.CounterVec
 	erasureKeyMissing                                                                     gincommon.Counter
@@ -43,27 +41,27 @@ func New(reg gincommon.Registerer) (*Metrics, error) {
 	var errs []error
 	add := func(err error) { errs = append(errs, err) }
 	var err error
-	m.securityEvents, err = reuse(gincommon.NewCounterVec(reg, prefix+"security_events_total", "Security events by name.", "event"))
+	m.securityEvents, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_security_events_total", "Security events by name.", "event"))
 	add(err)
-	m.peerUnmapped, err = reuse(gincommon.NewCounterVec(reg, prefix+"peer_unmapped_errors_total", "Peer answers that no mapping covers.", "dependency", "code"))
+	m.peerUnmapped, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_peer_unmapped_errors_total", "Peer answers that no mapping covers.", "dependency", "code"))
 	add(err)
-	m.erasureKeyMissing, err = reuse(gincommon.NewCounter(reg, prefix+"erasure_key_missing_total", "Decryptions that found the tenant's key absent."))
+	m.erasureKeyMissing, err = reuse(gincommon.NewCounter(reg, "tender_management_company_records_erasure_key_missing_total", "Decryptions that found the tenant's key absent."))
 	add(err)
-	m.catalogMissing, err = reuse(gincommon.NewCounterVec(reg, prefix+"catalog_code_missing_total", "Department codes the Catalog no longer knows.", "code"))
+	m.catalogMissing, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_catalog_code_missing_total", "Department codes the Catalog no longer knows.", "code"))
 	add(err)
-	m.documentRefusals, err = reuse(gincommon.NewCounterVec(reg, prefix+"document_check_refusals_total", "Document checks that refused a version, by reason.", "reason"))
+	m.documentRefusals, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_document_check_refusals_total", "Document checks that refused a version, by reason.", "reason"))
 	add(err)
-	m.idempotency, err = reuse(gincommon.NewCounterVec(reg, prefix+"idempotency_outcomes_total", "Idempotency key outcomes.", "result"))
+	m.idempotency, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_idempotency_outcomes_total", "Idempotency key outcomes.", "result"))
 	add(err)
-	m.staleTenants, err = reuse(gincommon.NewGaugeVec(reg, prefix+"contact_hash_stale_tenants", "Tenants still behind the latest key version after the re-hash run."))
+	m.staleTenants, err = reuse(gincommon.NewGaugeVec(reg, "tender_management_company_records_contact_hash_stale_tenants", "Tenants still behind the latest key version after the re-hash run."))
 	add(err)
-	m.lastSuccess, err = reuse(gincommon.NewGaugeVec(reg, prefix+"job_last_success_timestamp_seconds", "Time of the last run that finished every item."))
+	m.lastSuccess, err = reuse(gincommon.NewGaugeVec(reg, "tender_management_company_records_job_last_success_timestamp_seconds", "Time of the last run that finished every item."))
 	add(err)
-	m.interval, err = reuse(gincommon.NewGaugeVec(reg, prefix+"job_interval_seconds", "The CronJob's schedule interval."))
+	m.interval, err = reuse(gincommon.NewGaugeVec(reg, "tender_management_company_records_job_interval_seconds", "The CronJob's schedule interval."))
 	add(err)
-	m.staleAfter, err = reuse(gincommon.NewGaugeVec(reg, prefix+"job_stale_after_seconds", "The CronJob's staleness threshold."))
+	m.staleAfter, err = reuse(gincommon.NewGaugeVec(reg, "tender_management_company_records_job_stale_after_seconds", "The CronJob's staleness threshold."))
 	add(err)
-	m.jobItems, err = reuse(gincommon.NewCounterVec(reg, prefix+"job_items_total", "Items a CronJob run handled, by result.", "result"))
+	m.jobItems, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_job_items_total", "Items a CronJob run handled, by result.", "result"))
 	add(err)
 	return m, errors.Join(errs...)
 }

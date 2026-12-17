@@ -29,6 +29,11 @@ go.work.sum
 # env file
 .env
 
+# Local stack and build output
+.secrets/
+bin/
+.coverage/
+
 # Editor/IDE
 # .idea/
 # .vscode/

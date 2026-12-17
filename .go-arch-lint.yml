@@ -1,0 +1,137 @@
+version: 3
+workdir: .
+
+allow:
+  depOnAnyVendor: true
+  # Deep scan follows method calls through the composition root and flags every wire (cmd passing an outbound
+  # adapter to a service constructor) as a cross-layer dependency. Import-level checks only.
+  deepScan: false
+
+exclude:
+  - test
+  - scripts
+  - deploy
+  - docs
+  - .claude
+
+excludeFiles:
+  - '.*_test\.go$'
+
+# One module (LLD §7.1): the domain, the ports, the write service, the inbound HTTP adapter and one component per
+# outbound adapter.
+
+components:
+  domain:
+    in: internal/core/domain/**
+  port:
+    in: internal/core/port
+  service:
+    in: internal/core/service/**
+  config:
+    in: internal/config
+  apispec:
+    in: api
+  http:
+    in: internal/adapter/inbound/http
+  peer:
+    in: internal/adapter/outbound/peer
+  transit:
+    in: internal/adapter/outbound/transit
+  catalog:
+    in: internal/adapter/outbound/catalog
+  eventbus:
+    in: internal/adapter/outbound/eventbus
+  metrics:
+    in: internal/adapter/outbound/metrics
+  audittrail:
+    in: internal/adapter/outbound/audittrail
+  pg:
+    in: internal/adapter/outbound/postgres
+  pg_idempotency:
+    in:
+      - internal/adapter/outbound/postgres/idempotency
+      - internal/adapter/outbound/postgres/idempotency/sqlcgen
+  mocks:
+    in: internal/core/port/mocks
+  migrations:
+    in: db/migrations
+  boot:
+    in: cmd/internal/**
+  cmd:
+    in: cmd/**
+
+commonComponents:
+  - domain
+
+deps:
+  domain:
+    anyVendorDeps: true
+  port:
+    anyVendorDeps: true
+  service:
+    anyVendorDeps: true
+    mayDependOn:
+      - port
+  config:
+    anyVendorDeps: true
+  apispec:
+    anyVendorDeps: true
+  http:
+    anyVendorDeps: true
+    mayDependOn:
+      - port
+      - service
+      - apispec
+  peer:
+    anyVendorDeps: true
+    mayDependOn:
+      - port
+  transit:
+    anyVendorDeps: true
+    mayDependOn:
+      - peer
+      - port
+  catalog:
+    anyVendorDeps: true
+    mayDependOn:
+      - peer
+      - port
+  eventbus:
+    anyVendorDeps: true
+    mayDependOn:
+      - apispec
+  metrics:
+    anyVendorDeps: true
+    mayDependOn:
+      - port
+  audittrail:
+    anyVendorDeps: true
+    mayDependOn:
+      - pg
+      - port
+  pg:
+    anyVendorDeps: true
+    mayDependOn:
+      - config
+      - port
+  pg_idempotency:
+    anyVendorDeps: true
+    mayDependOn:
+      - pg
+      - pg_idempotency
+      - port
+  mocks:
+    anyVendorDeps: true
+    mayDependOn:
+      - port
+  migrations:
+    anyVendorDeps: true
+  boot:
+    anyVendorDeps: true
+    mayDependOn:
+      - config
+      - metrics
+      - port
+  cmd:
+    anyProjectDeps: true
+    anyVendorDeps: true

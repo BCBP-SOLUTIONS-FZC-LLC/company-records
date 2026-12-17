@@ -1,0 +1,6 @@
+"cr_app" "devpassword"
+"cr_relay" "devpassword"
+"cr_audit_drainer" "devpassword"
+"cr_job" "devpassword"
+"cr_operator" "devpassword"
+"postgres" "devpassword"

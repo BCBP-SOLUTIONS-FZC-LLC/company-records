@@ -1,0 +1,312 @@
+# Unit tests of company_records_alerts.yaml.
+# Run: promtool test rules company_records_alerts_test.yaml
+rule_files:
+- company_records_alerts.yaml
+evaluation_interval: 1m
+tests:
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_security_events_total{domain="tender_management", service="company-records", environment="prod", event="tenancy_violation"}
+    values: 0 0 1 1 1
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsCrossTenantViolation
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        severity: page
+      exp_annotations:
+        summary: A cross-tenant access was refused by row-level security
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#tenancy-violation
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_security_events_total{domain="tender_management", service="company-records", environment="prod", event="tenancy_violation"}
+    values: '0x5'
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsCrossTenantViolation
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: platform_dependency_request_seconds_count{domain="tender_management", service="company-records", environment="prod", dependency="openbao", outcome="error"}
+    values: 0+10x30
+  - series: platform_dependency_request_seconds_count{domain="tender_management", service="company-records", environment="prod", dependency="openbao", outcome="ok"}
+    values: 0+2x30
+  alert_rule_test:
+  - eval_time: 25m
+    alertname: CompanyRecordsKeyStoreUnavailable
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        dependency: openbao
+        severity: page
+      exp_annotations:
+        summary: More than half of the calls to the transit engine fail
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#key-store
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_peer_unmapped_errors_total{domain="tender_management", service="company-records", environment="prod", dependency="tender-service", code="403"}
+    values: 0 0 1 1 1
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsPeerIdentityRefused
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        dependency: tender-service
+        code: '403'
+        severity: page
+      exp_annotations:
+        summary: tender-service answered 403; the service may be sending the wrong identity
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#peer-identity
+- interval: 1m
+  input_series:
+  - series: platform_outbox_oldest_pending_age_seconds{domain="tender_management", service="company-records", environment="prod"}
+    values: 400x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsOutboxStuck
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        severity: ticket
+      exp_annotations:
+        summary: The oldest unpublished Company Records event is older than 5 minutes
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#outbox-stuck
+- interval: 1m
+  input_series:
+  - series: platform_outbox_oldest_pending_age_seconds{domain="tender_management", service="company-records", environment="prod"}
+    values: 100x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsOutboxStuck
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_job_last_success_timestamp_seconds{domain="tender_management", service="company-records", environment="prod", cronjob="idempotency_prune"}
+    values: '0x200'
+  - series: tender_management_company_records_job_stale_after_seconds{domain="tender_management", service="company-records", environment="prod", cronjob="idempotency_prune"}
+    values: 7200x200
+  alert_rule_test:
+  - eval_time: 150m
+    alertname: CompanyRecordsJobStale
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        cronjob: idempotency_prune
+        severity: ticket
+      exp_annotations:
+        summary: The CronJob idempotency_prune has not succeeded within its stale-after time
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#job-stale
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_contact_hash_stale_tenants{domain="tender_management", service="company-records", environment="prod"}
+    values: 1x3000
+  alert_rule_test:
+  - eval_time: 49h
+    alertname: CompanyRecordsContactRehashBehind
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        severity: ticket
+      exp_annotations:
+        summary: A tenant still holds contact hashes under an earlier key version
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#contact-rehash
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_contact_hash_stale_tenants{domain="tender_management", service="company-records", environment="prod"}
+    values: 1x3000
+  alert_rule_test:
+  - eval_time: 47h
+    alertname: CompanyRecordsContactRehashBehind
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: platform_dependency_request_seconds_count{domain="tender_management", service="company-records", environment="prod", dependency="openbao", outcome="error"}
+    values: 0+0x30
+  - series: platform_dependency_request_seconds_count{domain="tender_management", service="company-records", environment="prod", dependency="openbao", outcome="ok"}
+    values: 0+0x30
+  alert_rule_test:
+  - eval_time: 25m
+    alertname: CompanyRecordsKeyStoreUnavailable
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: platform_dependency_request_seconds_count{domain="tender_management", service="company-records", environment="prod", dependency="tender-service", outcome="error"}
+    values: 0+10x40
+  - series: platform_dependency_request_seconds_count{domain="tender_management", service="company-records", environment="prod", dependency="tender-service", outcome="ok"}
+    values: 0+1x40
+  alert_rule_test:
+  - eval_time: 35m
+    alertname: CompanyRecordsDocumentCheckDegraded
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        dependency: tender-service
+        severity: ticket
+      exp_annotations:
+        summary: More than half of the document checks against the Tender Service fail
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#document-check
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_peer_unmapped_errors_total{domain="tender_management", service="company-records", environment="prod", dependency="tender-service", code="403"}
+    values: '0x5'
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsPeerIdentityRefused
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_erasure_key_missing_total{domain="tender_management", service="company-records", environment="prod"}
+    values: 0 0 1 1 1
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsErasureKeyMissing
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        severity: page
+      exp_annotations:
+        summary: A decryption found a tenant's erasure key absent
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#erasure-key-missing
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_catalog_code_missing_total{domain="tender_management", service="company-records", environment="prod", code="TENDER_BD"}
+    values: 0 0 1 1 1
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsCatalogCodeMissing
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        code: TENDER_BD
+        severity: ticket
+      exp_annotations:
+        summary: The Catalog no longer knows the department code TENDER_BD
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#catalog-code
+- interval: 1m
+  input_series:
+  - series: platform_audit_oldest_pending_age_seconds{domain="tender_management", service="company-records", environment="prod"}
+    values: 1000x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsAuditDeliveryStuck
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        severity: ticket
+      exp_annotations:
+        summary: The oldest undelivered audit entry is older than 15 minutes
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#audit-delivery
+- interval: 1m
+  input_series:
+  - series: kube_job_status_failed{namespace="tender-app", job_name="company-records-idempotency-prune-123"}
+    values: 1x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsCronJobRunFailed
+    exp_alerts:
+    - exp_labels:
+        namespace: tender-app
+        job_name: company-records-idempotency-prune-123
+        severity: ticket
+      exp_annotations:
+        summary: Kubernetes reports the failed Job company-records-idempotency-prune-123 of a Company Records CronJob
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#job-stale
+- interval: 1m
+  input_series:
+  - series: kube_job_status_failed{namespace="tender-app", job_name="company-records-migrate-7"}
+    values: 1x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsCronJobRunFailed
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="tender-app", pod="company-records-abc", container="company-records"}
+    values: 0+1x40
+  alert_rule_test:
+  - eval_time: 35m
+    alertname: CompanyRecordsPodRestarting
+    exp_alerts:
+    - exp_labels:
+        namespace: tender-app
+        pod: company-records-abc
+        severity: ticket
+      exp_annotations:
+        summary: The Company Records pod company-records-abc restarted more than 3 times in 30 minutes
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#pod-restarting
+- interval: 1m
+  input_series:
+  - series: platform_http_request_duration_seconds_bucket{domain="tender_management", service="company-records", environment="prod", method="GET", status_class="2xx", route="/api/v1/clients", le="0.3"}
+    values: 0+10x80
+  - series: platform_http_request_duration_seconds_count{domain="tender_management", service="company-records", environment="prod", method="GET", status_class="2xx", route="/api/v1/clients"}
+    values: 0+100x80
+  alert_rule_test:
+  - eval_time: 75m
+    alertname: CompanyRecordsReadLatencyFastBurn
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        severity: page
+      exp_annotations:
+        summary: Company Records ReadLatency objective is burning its error budget 14.4x too fast (prod)
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#latency
+- interval: 1m
+  input_series:
+  - series: platform_http_request_duration_seconds_bucket{domain="tender_management", service="company-records", environment="prod", method="POST", status_class="2xx", route="/api/v1/vendors", le="1"}
+    values: 0+10x80
+  - series: platform_http_request_duration_seconds_count{domain="tender_management", service="company-records", environment="prod", method="POST", status_class="2xx", route="/api/v1/vendors"}
+    values: 0+100x80
+  alert_rule_test:
+  - eval_time: 75m
+    alertname: CompanyRecordsWriteLatencyFastBurn
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        severity: page
+      exp_annotations:
+        summary: Company Records WriteLatency objective is burning its error budget 14.4x too fast (prod)
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#latency
+- interval: 1m
+  input_series:
+  - series: platform_http_requests_total{domain="tender_management", service="company-records", environment="prod", status_class="5xx", route="/api/v1/clients"}
+    values: 0+60x80
+  - series: platform_http_requests_total{domain="tender_management", service="company-records", environment="prod", status_class="2xx", route="/api/v1/clients"}
+    values: 0+600x80
+  alert_rule_test:
+  - eval_time: 75m
+    alertname: CompanyRecordsAvailabilityFastBurn
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        severity: page
+      exp_annotations:
+        summary: Company Records Availability objective is burning its error budget 14.4x too fast (prod)
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#availability

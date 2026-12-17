@@ -82,14 +82,14 @@ func (r *Runner) Local(ctx context.Context, tenantID uuid.UUID, key *Key, effect
 
 // answer is what a key that already exists says to a repeat of its request.
 func (r *Runner) answer(rec idempotency.Record, fingerprint string) (idempotency.Result, error) {
-	switch idempotency.Decide(rec, fingerprint, r.clock.Now()) {
-	case idempotency.Replay:
+	decision := idempotency.Decide(rec, fingerprint, r.clock.Now())
+	if decision == idempotency.Replay {
 		return *rec.Result, nil
-	case idempotency.Reused:
-		return idempotency.Result{}, errcode.New(errcode.IdempotencyKeyReused, "The Idempotency-Key was used with another request.")
-	default:
-		return idempotency.Result{}, errcode.New(errcode.IdempotencyKeyInFlight, "The request with this Idempotency-Key is still running.")
 	}
+	if decision == idempotency.Reused {
+		return idempotency.Result{}, errcode.New(errcode.IdempotencyKeyReused, "The Idempotency-Key was used with another request.")
+	}
+	return idempotency.Result{}, errcode.New(errcode.IdempotencyKeyInFlight, "The request with this Idempotency-Key is still running.")
 }
 
 // Remote is a route that calls a peer before it writes (LLD §4.3 item 2). The key row is leased in its own

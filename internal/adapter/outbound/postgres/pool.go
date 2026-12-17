@@ -25,6 +25,9 @@ const (
 	RoleDeletion = "cr_tenant_delete"
 )
 
+// Pool is the platform pool; other adapters name it through this alias.
+type Pool = pgcommon.Pool
+
 type PoolSpec struct {
 	Name             string
 	URLFile          config.SecretFile
