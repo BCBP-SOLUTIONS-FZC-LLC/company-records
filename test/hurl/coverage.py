@@ -51,8 +51,7 @@ def not_built():
 
 def matcher(op):
     method, path = op.split(" ", 1)
-    pattern = re.escape(path).replace(r"\{", "{")
-    pattern = re.sub(r"\{[a-z_]+\}", "[^/]+", pattern)
+    pattern = re.sub(r"\\\{[a-z_]+\\\}", "[^/]+", re.escape(path))
     return re.compile(f"^{method} {pattern}$")
 
 
