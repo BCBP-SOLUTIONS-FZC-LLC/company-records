@@ -39,6 +39,8 @@ components:
     in: internal/adapter/outbound/transit
   catalog:
     in: internal/adapter/outbound/catalog
+  tender:
+    in: internal/adapter/outbound/tender
   eventbus:
     in: internal/adapter/outbound/eventbus
   metrics:
@@ -109,6 +111,11 @@ deps:
       - peer
       - port
   catalog:
+    anyVendorDeps: true
+    mayDependOn:
+      - peer
+      - port
+  tender:
     anyVendorDeps: true
     mayDependOn:
       - peer
