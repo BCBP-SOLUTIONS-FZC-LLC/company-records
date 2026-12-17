@@ -84,6 +84,7 @@ deps:
     anyVendorDeps: true
     mayDependOn:
       - port
+      - service
   config:
     anyVendorDeps: true
   apispec:
