@@ -1,0 +1,68 @@
+{{- /*
+company-records-restore-repair (LLD §7.1, §9.1 steps 4 and 5): a one-off Job the restore runbook starts, not a
+CronJob. Off by default, and cmd/jobs does not build its command yet; the runbook renders it with
+--set restoreRepair.enabled=true. It runs under the application pool (cr_app), which switches to cr_tenant_delete for a
+deletion, and reads Audit Log and the key service.
+*/ -}}
+{{- if .Values.restoreRepair.enabled }}
+{{- $name := "restore_repair" }}
+{{- $cj := dict "credential" "database" "intervalSeconds" 0 "staleAfterSeconds" 0 }}
+{{- $files := list (include "cr.file" (dict "root" . "name" "database") | fromYaml) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: company-records-restore-repair
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: company-records
+    app.kubernetes.io/component: job
+    company-records.bcbp-solutions.com/job: restore-repair
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.restoreRepair.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "cr.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: company-records
+        app.kubernetes.io/component: job
+        company-records.bcbp-solutions.com/job: restore-repair
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Values.serviceAccounts.api.name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "cr.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: jobs
+          image: {{ include "cr.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/jobs"]
+          args: ["restore-repair"]
+          securityContext:
+            {{- include "cr.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "cr.env" . | nindent 12 }}
+            {{- include "cr.secretEnv" (dict "files" $files) | nindent 12 }}
+          resources:
+            {{- toYaml .Values.jobResources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "cr.secretVolumeMounts" (dict "files" $files) | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- include "cr.secretVolumes" (dict "files" $files) | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

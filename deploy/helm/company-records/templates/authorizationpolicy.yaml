@@ -1,0 +1,74 @@
+{{- /*
+Istio AuthorizationPolicy of LLD §6.3 for the company-records pods. It is an ALLOW list, so a request no rule matches is
+refused. The paths use Istio path templates ({*} matches one segment), which need Istio 1.22 or later; Istio strips the
+query string before matching. Health probes are rewritten by the sidecar to its own port and need no rule here. The
+handler compares the same principals again on each internal route, from the CALLER_* variables this chart sets from
+mesh.callers.*. CronJob pods serve nothing and admit no caller.
+*/ -}}
+{{- if .Values.mesh.enabled }}
+{{- $td := .Values.mesh.trustDomain }}
+{{- $c := .Values.mesh.callers }}
+{{- $port := .Values.port | toString }}
+{{- $metrics := .Values.metricsPort | toString }}
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: company-records
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "cr.apiSelector" . | nindent 6 }}
+  action: ALLOW
+  rules:
+    {{- if $c.gateway }}
+    # Gateway: every user route under /api/v1/, never the internal ones.
+    - from:
+        - source:
+            principals: [{{ include "cr.principal" (dict "trustDomain" $td "principal" $c.gateway) | quote }}]
+      to:
+        - operation:
+            ports: [{{ $port | quote }}]
+            paths: ["/api/v1/*"]
+            notPaths: ["/api/v1/internal/*"]
+    {{- end }}
+    {{- if $c.tenderService }}
+    # Tender Service: the library promotion, the client match and the records read.
+    - from:
+        - source:
+            principals: [{{ include "cr.principal" (dict "trustDomain" $td "principal" $c.tenderService) | quote }}]
+      to:
+        - operation:
+            ports: [{{ $port | quote }}]
+            methods: ["POST"]
+            paths:
+              - "/api/v1/internal/tenants/{*}/library/items"
+              - "/api/v1/internal/tenants/{*}/clients:match"
+        - operation:
+            ports: [{{ $port | quote }}]
+            methods: ["GET"]
+            paths: ["/api/v1/internal/tenants/{*}/records"]
+    {{- end }}
+    {{- if $c.tenderDeparture }}
+    # The Tender Service's departure job: the tenant deletion.
+    - from:
+        - source:
+            principals: [{{ include "cr.principal" (dict "trustDomain" $td "principal" $c.tenderDeparture) | quote }}]
+      to:
+        - operation:
+            ports: [{{ $port | quote }}]
+            methods: ["DELETE"]
+            paths: ["/api/v1/internal/tenants/{*}/records"]
+    {{- end }}
+    {{- if $c.metricsScraper }}
+    - from:
+        - source:
+            principals: [{{ include "cr.principal" (dict "trustDomain" $td "principal" $c.metricsScraper) | quote }}]
+      to:
+        - operation:
+            ports: [{{ $metrics | quote }}]
+            methods: ["GET"]
+            paths: ["/metrics"]
+    {{- end }}
+{{- end }}

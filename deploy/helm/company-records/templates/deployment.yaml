@@ -1,0 +1,95 @@
+{{- /*
+API Deployment company-records (LLD §7.1): user and mesh routes on the application port, metrics on the metrics port.
+It holds the API, relay and audit delivery credentials, one per pool (LLD §6.1).
+*/ -}}
+{{- $files := list }}
+{{- range $name := list "database" "relayDatabase" "auditDatabase" }}
+{{- $files = append $files (include "cr.file" (dict "root" $ "name" $name) | fromYaml) }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: company-records
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+    {{- include "cr.apiSelector" . | nindent 4 }}
+spec:
+  {{- if le (int .Values.replicas.max) (int .Values.replicas.min) }}
+  replicas: {{ .Values.replicas.min }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "cr.apiSelector" . | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        {{- include "cr.commonLabels" . | nindent 8 }}
+        {{- include "cr.apiSelector" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccounts.api.name }}
+      terminationGracePeriodSeconds: {{ include "cr.terminationGrace" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "cr.podSecurityContext" . | nindent 8 }}
+      {{- include "cr.topologySpread" (dict "root" . "selector" (include "cr.apiSelector" .)) | nindent 6 }}
+      containers:
+        - name: api
+          image: {{ include "cr.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/server"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.port }}
+              protocol: TCP
+            - name: metrics
+              containerPort: {{ .Values.metricsPort }}
+              protocol: TCP
+          securityContext:
+            {{- include "cr.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "cr.env" . | nindent 12 }}
+            {{- include "cr.callerEnv" . | nindent 12 }}
+            {{- include "cr.secretEnv" (dict "files" $files) | nindent 12 }}
+          # Probes of LLD §8.1 on the application port; the mesh sidecar rewrites them.
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+            timeoutSeconds: 1
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 1
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+            timeoutSeconds: 2
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "cr.secretVolumeMounts" (dict "files" $files) | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- include "cr.secretVolumes" (dict "files" $files) | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

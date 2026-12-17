@@ -1,0 +1,74 @@
+{{- /*
+Migration Job (LLD §8.1 item 4): runs cmd/migrate once per release as a Helm pre-install and pre-upgrade hook, under the
+migration role, over a direct connection that bypasses the pooler. It applies the events library's and the audit
+library's migrations, then the service's own. A failed Job fails the release and the running pods keep serving. It holds
+the migration credential only.
+*/ -}}
+{{- $files := list (include "cr.file" (dict "root" . "name" "migrationDatabase") | fromYaml) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: company-records-migrate
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: company-records
+    app.kubernetes.io/component: migrate
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "cr.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/name: company-records
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Values.serviceAccounts.migrator.name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "cr.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "cr.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/migrate"]
+          securityContext:
+            {{- include "cr.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: SERVICE_NAME
+              value: {{ .Values.env.SERVICE_NAME | default "company-records" | quote }}
+            - name: OBSERVABILITY_DOMAIN
+              value: {{ .Values.env.OBSERVABILITY_DOMAIN | default "tender_management" | quote }}
+            - name: APP_ENV
+              value: {{ required "env.APP_ENV is required" .Values.env.APP_ENV | quote }}
+            - name: LOG_LEVEL
+              value: {{ .Values.env.LOG_LEVEL | default "info" | quote }}
+            - name: PG_BOUNCER_MODE
+              value: "false"
+            {{- include "cr.secretEnv" (dict "files" $files) | nindent 12 }}
+          resources:
+            {{- toYaml .Values.jobResources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "cr.secretVolumeMounts" (dict "files" $files) | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- include "cr.secretVolumes" (dict "files" $files) | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

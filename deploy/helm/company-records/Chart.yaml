@@ -1,0 +1,13 @@
+apiVersion: v2
+name: company-records
+description: Company Records Service - clients, vendors, trades and the content library of a tenant (API, CronJobs, migration Job)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.28.0-0"
+keywords:
+  - company-records
+  - tender-management
+maintainers:
+  - name: BCBP Solutions
+    email: platform@bcbpsolutions.com

@@ -1,0 +1,15 @@
+{{- /* Disruption budget of LLD §8.1. minAvailable 0 renders none. */ -}}
+{{- if gt (int .Values.pdb.minAvailable) 0 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: company-records
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+    {{- include "cr.apiSelector" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "cr.apiSelector" . | nindent 6 }}
+{{- end }}
