@@ -587,15 +587,6 @@ func TestRolePrivileges(t *testing.T) {
 		assert.Equal(t, "cr_system", owner)
 	})
 
-	t.Run("the schema version is readable by the service roles", func(t *testing.T) {
-		for _, role := range []string{"cr_app", "cr_job", "cr_relay", "cr_audit_drainer"} {
-			var version int64
-			var dirty bool
-			require.NoError(t, connect(t, role).QueryRow(ctx, `SELECT version, dirty FROM schema_version()`).Scan(&version, &dirty), role)
-			assert.False(t, dirty)
-			assert.Equal(t, int64(1), version)
-		}
-	})
 }
 
 func TestMigrationsRoundTripWithTheLibraryTablesLeftAlone(t *testing.T) {

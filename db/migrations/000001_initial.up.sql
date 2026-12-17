@@ -288,15 +288,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   GROUP BY c.tenant_id ORDER BY c.tenant_id LIMIT p_limit
 $$;
 
--- The readiness check reads the applied schema version; the migration tracking table belongs to the schema owner.
-CREATE FUNCTION schema_version() RETURNS TABLE (version bigint, dirty boolean) LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = public, pg_temp AS $$ SELECT version, dirty FROM pgcommon_migrations $$;
-
-REVOKE EXECUTE ON FUNCTION claim_expired_idempotency_keys(int), claim_hash_key_versions(uuid, int), schema_version() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION claim_expired_idempotency_keys(int), claim_hash_key_versions(uuid, int) FROM PUBLIC;
 ALTER FUNCTION claim_expired_idempotency_keys(int) OWNER TO cr_system;
 ALTER FUNCTION claim_hash_key_versions(uuid, int) OWNER TO cr_system;
 GRANT EXECUTE ON FUNCTION claim_expired_idempotency_keys(int), claim_hash_key_versions(uuid, int) TO cr_job;
-GRANT EXECUTE ON FUNCTION schema_version() TO cr_app, cr_job, cr_relay, cr_audit_drainer;
 
 -- The library tables: the platform migrations ran first (LLD §3.7). cr_app enqueues into the outbox; the library's
 -- insert also names ordering_key and published_at of existing rows, so those two columns are readable and nothing else.
