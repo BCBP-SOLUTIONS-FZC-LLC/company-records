@@ -42,11 +42,11 @@ type NopMetrics struct{}
 
 var _ Metrics = NopMetrics{}
 
-func (NopMetrics) SecurityEvent(string)           {}
-func (NopMetrics) PeerUnmapped(string, string)    {}
-func (NopMetrics) DecryptFailure(string)          {}
-func (NopMetrics) CatalogCodeMissing(string)      {}
-func (NopMetrics) DocumentCheckRefusal(string)    {}
-func (NopMetrics) ContactHashStale(int)           {}
-func (NopMetrics) IdempotencyOutcome(string)      {}
-func (NopMetrics) JobRun(string, JobRun)          {}
+func (NopMetrics) SecurityEvent(string)        {}
+func (NopMetrics) PeerUnmapped(string, string) {}
+func (NopMetrics) DecryptFailure(string)       {}
+func (NopMetrics) CatalogCodeMissing(string)   {}
+func (NopMetrics) DocumentCheckRefusal(string) {}
+func (NopMetrics) ContactHashStale(int)        {}
+func (NopMetrics) IdempotencyOutcome(string)   {}
+func (NopMetrics) JobRun(string, JobRun)       {}

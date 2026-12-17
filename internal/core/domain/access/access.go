@@ -7,6 +7,13 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/identity"
 )
 
+// The Catalog codes of the system departments.
+const (
+	CodeTenderBD    = "TENDER_BD"
+	CodeProcurement = "PROCUREMENT"
+	CodeContracts   = "CONTRACTS"
+)
+
 // SystemDepartments are the ids the Catalog resolves for the three system departments of the tenant.
 type SystemDepartments struct {
 	TenderBD    uuid.UUID
