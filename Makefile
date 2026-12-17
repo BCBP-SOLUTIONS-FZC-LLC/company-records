@@ -16,18 +16,20 @@ DOCKER_SOCKET := $(shell [ -S /Users/$(USER)/.docker/run/docker.sock ] && echo u
 export DOCKER_HOST ?= $(DOCKER_SOCKET)
 
 # Test tiers. Unit tests sit beside the code and need no tag or Docker. The
-# postgres tier uses the integration tag and testcontainers (PostgreSQL 19).
+# postgres tier uses the integration tag and testcontainers (PostgreSQL 19);
+# the e2e tier uses the e2e tag.
 TEST_POSTGRES_PKGS := ./test/postgres/...
+TEST_E2E_PKGS      := ./test/e2e/...
 TEST_POSTGRES_PARALLEL ?= 4
 # make test-ci splits test/postgres into this many processes, each with its own container.
 POSTGRES_SHARDS ?= 4
-ALL_TEST_TAGS := integration
+ALL_TEST_TAGS := integration,e2e
 
 COVER_PKG_LIST := $(shell $(GO) list ./internal/... 2>/dev/null | grep -v -e /sqlcgen -e /port/mocks | tr '\n' ',' | sed 's/,$$//')
 COVERAGE_THRESHOLD ?= 95
 
-# The alert rules of LLD §7.4 and their promtool tests.
-ALERTS_DIR := deploy/alerts
+# The alert rules of LLD §7.4 and their promtool tests, shipped by the chart.
+ALERTS_DIR := deploy/helm/company-records/files
 
 SCHEMA_GOV_IMAGE    ?= ghcr.io/bcbp-solutions-fzc-llc/platform-schemagov:0.5
 SCHEMA_GOV_PLATFORM ?= linux/amd64
@@ -43,23 +45,38 @@ help:
 	@echo "make sqlc | sqlc-check generate the query code | fail when it is stale"
 	@echo "make mocks | generate  generate the port mocks | sqlc and mocks together"
 	@echo "make platform-guards   the guard scans CI runs: platform libraries, test rules, go.mod, doc headings"
+	@echo "make lint-workflows    actionlint over .github/workflows"
 	@echo "make test              unit and postgres tiers"
 	@echo "make test-unit         unit tests only (no Docker)"
 	@echo "make test-postgres     schema, row-level security, trigger and repository tests (Docker)"
+	@echo "make test-e2e          end-to-end tests of the built server, jobs and migrate binaries (Docker)"
 	@echo "make test-stable       repeat the tests changed since origin/main five times; -race on unit packages (Docker)"
+	@echo "make test-stable-full  repeat every changed test package whole five times, all with -race (Docker; before release)"
 	@echo "make test-ci           every tier with merged coverage; -race on unit packages"
 	@echo "make cover-check-pkg   fail when a package is below $(COVERAGE_THRESHOLD)% (after test-ci)"
-	@echo "make alerts-check      promtool check and test of the alert rules"
+	@echo "make alerts-check      promtool check and test of the alert rules the chart ships"
+	@echo "make metrics-lint      the HTTP library's metrics lint over a real scrape"
+	@echo "make helm-check        helm lint, render, kubeconform, job egress and the disabled commands"
+	@echo "make schema-pull       pull the schema-gov image"
 	@echo "make extract-schemas   write the event schemas from the AsyncAPI file"
 	@echo "make schema-validate   validate the AsyncAPI file and event schemas"
+	@echo "make schema-verify     check each produced schema is registered (AWS)"
 	@echo "make vuln-check        govulncheck"
 	@echo "make build             build server, jobs and migrate"
-	@echo "make clean             remove bin and coverage output"
+	@echo "make blackbox | blackbox-down  start | stop the blackbox stack (compose, WireMock peers, server on the host) at BLACKBOX_URL"
+	@echo "make hurl              run the Hurl suite of test/hurl against the blackbox stack (JUnit in build/hurl)"
+	@echo "make hurl-coverage     count the built operations the Hurl suite calls"
+	@echo "make schemathesis      Schemathesis over api/openapi.yaml against the blackbox stack (JUnit in build/schemathesis)"
+	@echo "make image             build the image as CI does (needs GO_PRIVATE_TOKEN or gh auth)"
+	@echo "make image-scan        Trivy scan of the image"
+	@echo "make image-smoke       image size and startup gate for the three binaries"
+	@echo "make clean             remove bin, build and coverage output"
 	@echo "make docker-up | down  start | stop the local stack"
 	@echo "make dev-secrets       write the local secret files the stack and .env point at"
 	@echo "make migrate           apply the outbox, audit and service migrations (reads .env)"
 	@echo "make run               migrate, then start the server (reads .env)"
 	@echo "make ci                the CI gate"
+	@echo "make ci-local          every CI check that needs no AWS: e2e, Hurl, Schemathesis, image scan and smoke tests included"
 
 # ---------------------------------------------------------------- setup
 
@@ -145,6 +162,10 @@ platform-guards:
 	@bash .github/scripts/check-doc-headings.sh
 	@bash .github/scripts/check-image-pins.sh
 
+.PHONY: lint-workflows
+lint-workflows:
+	$(GO) run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
 .PHONY: generate
 generate: sqlc mocks
 
@@ -172,6 +193,17 @@ test-postgres:
 test-stable:
 	@TEST_POSTGRES_PARALLEL=$(TEST_POSTGRES_PARALLEL) STABLE_TAGS=$(ALL_TEST_TAGS) bash .github/scripts/test-stable.sh
 
+# Five race-instrumented runs of the whole database tier take longer than the per-package default.
+STABLE_FULL_TIMEOUT ?= 14400s
+
+.PHONY: test-stable-full
+test-stable-full:
+	@STABLE_FULL=1 STABLE_TIMEOUT=$(STABLE_FULL_TIMEOUT) TEST_POSTGRES_PARALLEL=$(TEST_POSTGRES_PARALLEL) STABLE_TAGS=$(ALL_TEST_TAGS) bash .github/scripts/test-stable.sh
+
+.PHONY: test-e2e
+test-e2e:
+	@if [ -d test/e2e ]; then $(GO) test $(TEST_E2E_PKGS) -tags=e2e -count=1 -timeout 600s; else echo "no end-to-end suite under test/e2e yet"; fi
+
 .PHONY: test
 test:
 	$(MAKE) --no-print-directory test-unit
@@ -180,7 +212,7 @@ test:
 POSTGRES_SHARD_TARGETS := $(addprefix _test-postgres-shard-,$(shell seq 1 $(POSTGRES_SHARDS)))
 
 # Routers built in tests start the platform tracer, whose default exporter would dial localhost:4317 for the whole run.
-test-ci test-postgres test-stable: export OTEL_TRACES_EXPORTER ?= none
+test-ci test-postgres test-stable test-stable-full: export OTEL_TRACES_EXPORTER ?= none
 
 # The unit tier runs with the race detector; the Docker tier runs without it here to halve its time.
 DOCKER_TIER_RACE ?=
@@ -213,6 +245,22 @@ cover: test-ci
 alerts-check:
 	promtool check rules $(ALERTS_DIR)/company_records_alerts.yaml
 	promtool test rules $(ALERTS_DIR)/company_records_alerts_test.yaml
+
+.PHONY: metrics-lint
+metrics-lint:
+	bash .github/scripts/metricslint.sh
+
+.PHONY: helm-check
+helm-check:
+	bash .github/scripts/helm-check.sh
+
+.PHONY: schema-pull
+schema-pull:
+	docker pull --platform "$(SCHEMA_GOV_PLATFORM)" "$(SCHEMA_GOV_IMAGE)"
+
+.PHONY: schema-verify
+schema-verify:
+	bash .github/scripts/schema-verify.sh
 
 .PHONY: extract-schemas
 extract-schemas:
@@ -253,9 +301,83 @@ migrate:
 run: migrate
 	bash -c 'set -a && source .env && set +a && $(GO) run ./cmd/server'
 
+# Blackbox stack (scripts/blackbox.sh): the compose dependencies under their own project and host ports, WireMock
+# for the peers (test/stubs) and the server binary on the host. It stays up between `make hurl` runs and other suites
+# that reuse BLACKBOX_URL, until `make blackbox-down`. The ports sit apart from the local stack's and the Tender Service's.
+BLACKBOX_PROJECT          ?= company-records-blackbox
+BLACKBOX_DIR              ?= build/blackbox
+BLACKBOX_HTTP_PORT        ?= 38080
+BLACKBOX_METRICS_PORT     ?= 39090
+BLACKBOX_POSTGRES_PORT    ?= 35443
+BLACKBOX_PGBOUNCER_PORT   ?= 36443
+BLACKBOX_FLOCI_PORT       ?= 34569
+BLACKBOX_OPENBAO_PORT     ?= 38203
+BLACKBOX_PUSHGATEWAY_PORT ?= 39093
+BLACKBOX_WIREMOCK_PORT    ?= 38089
+BLACKBOX_URL              ?= http://localhost:$(BLACKBOX_HTTP_PORT)
+HURL_REPORT_DIR           ?= build/hurl
+export BLACKBOX_PROJECT BLACKBOX_DIR BLACKBOX_HTTP_PORT BLACKBOX_METRICS_PORT BLACKBOX_POSTGRES_PORT \
+	BLACKBOX_PGBOUNCER_PORT BLACKBOX_FLOCI_PORT BLACKBOX_OPENBAO_PORT BLACKBOX_PUSHGATEWAY_PORT \
+	BLACKBOX_WIREMOCK_PORT BLACKBOX_URL HURL_REPORT_DIR
+
+.PHONY: blackbox
+blackbox: build
+	bash scripts/blackbox.sh up
+
+.PHONY: blackbox-down
+blackbox-down:
+	bash scripts/blackbox.sh down
+
+.PHONY: hurl
+hurl:
+	@command -v hurl >/dev/null || { echo "hurl is not installed: brew install hurl, or a release binary from https://github.com/Orange-OpenSource/hurl/releases"; exit 1; }
+	@bash scripts/blackbox.sh status >/dev/null || $(MAKE) --no-print-directory blackbox
+	bash test/hurl/run.sh
+
+.PHONY: hurl-coverage
+hurl-coverage:
+	@python3 test/hurl/coverage.py
+
+# Schemathesis over api/openapi.yaml against the blackbox stack: schemathesis.toml (seed, one worker, phases, expected
+# statuses) and test/schemathesis (run script, hooks, the baseline of recorded findings). JUnit in build/schemathesis.
+SCHEMATHESIS_VERSION    ?= 4.33.2
+SCHEMATHESIS_REPORT_DIR ?= build/schemathesis
+export SCHEMATHESIS_VERSION SCHEMATHESIS_REPORT_DIR
+
+.PHONY: schemathesis
+schemathesis:
+	@command -v uvx >/dev/null || { echo "uvx is not installed: brew install uv, or https://docs.astral.sh/uv/getting-started/installation/"; exit 1; }
+	@bash scripts/blackbox.sh status >/dev/null || $(MAKE) --no-print-directory blackbox
+	bash test/schemathesis/run.sh
+
+# The image as CI builds, scans and smoke-tests it. The private module token comes from GO_PRIVATE_TOKEN, or from the
+# GitHub CLI's login.
+IMAGE_TAG     ?= company-records-local
+TRIVY_VERSION ?= 0.70.0
+
+.PHONY: image
+image:
+	@token="$${GO_PRIVATE_TOKEN:-$$(gh auth token 2>/dev/null)}"; \
+	if [ -z "$$token" ]; then echo "set GO_PRIVATE_TOKEN or log in with gh auth login"; exit 1; fi; \
+	GO_PRIVATE_TOKEN="$$token" docker build --secret id=go_private_token,env=GO_PRIVATE_TOKEN \
+		--build-arg BUILD_VERSION=$(BUILD_VERSION) -t $(IMAGE_TAG) .
+
+.PHONY: image-scan
+image-scan: image
+	docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$(CURDIR)/.trivyignore:/.trivyignore:ro" \
+		-v trivy-cache:/root/.cache/trivy aquasec/trivy:$(TRIVY_VERSION) image \
+		--severity CRITICAL,HIGH,UNKNOWN --ignore-unfixed --pkg-types os,library \
+		--ignorefile /.trivyignore --exit-code 1 $(IMAGE_TAG)
+
+.PHONY: image-smoke
+image-smoke: image
+	IMAGE_TAG=$(IMAGE_TAG) BINARY=server bash .github/scripts/smoke-tests.sh
+	IMAGE_TAG=$(IMAGE_TAG) BINARY=jobs ENTRYPOINT=/jobs bash .github/scripts/smoke-tests.sh
+	IMAGE_TAG=$(IMAGE_TAG) BINARY=migrate ENTRYPOINT=/migrate bash .github/scripts/smoke-tests.sh
+
 .PHONY: clean
 clean:
-	rm -rf bin .coverage coverage.out
+	rm -rf bin build .coverage coverage.out
 
 # ---------------------------------------------------------------- gates
 
@@ -264,3 +386,8 @@ check: fmt-check vet lint arch-lint platform-guards sqlc-check mocks-check test-
 
 .PHONY: ci
 ci: tidy fmt-check vet lint arch-lint platform-guards sqlc-check mocks-check test-ci cover-check-pkg alerts-check build
+
+# Every CI check that needs no AWS access, run before a push so CI does not fail on something a local run would have
+# caught. The stability repeat (test-stable) is separate and runs once after a large piece of work.
+.PHONY: ci-local
+ci-local: mod-verify lint-workflows vuln-check ci test-e2e hurl schemathesis metrics-lint helm-check schema-validate image-scan image-smoke

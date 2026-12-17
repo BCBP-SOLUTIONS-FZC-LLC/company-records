@@ -1,0 +1,9 @@
+{
+  "mappings": [
+    {
+      "name": "catalog: liveness, which /readyz reports and never waits on",
+      "request": { "method": "GET", "urlPath": "/catalog/healthz" },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "jsonBody": { "status": "ok" } }
+    }
+  ]
+}

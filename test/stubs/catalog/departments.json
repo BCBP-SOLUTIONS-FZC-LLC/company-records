@@ -1,0 +1,20 @@
+{
+  "mappings": [
+    {
+      "name": "catalog: the department read that resolves TENDER_BD, PROCUREMENT and CONTRACTS (LLD §4.1)",
+      "request": { "method": "GET", "urlPath": "/catalog/api/v1/internal/departments" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "departments": [
+            { "id": "0198c0a2-0000-7000-8000-0000000000b1", "code": "TENDER_BD" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000b2", "code": "PROCUREMENT" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000b3", "code": "CONTRACTS" },
+            { "id": "0198c0a2-5b1e-7c3d-8a11-2f4e6d9b7a10", "code": "ENGINEERING" }
+          ]
+        }
+      }
+    }
+  ]
+}

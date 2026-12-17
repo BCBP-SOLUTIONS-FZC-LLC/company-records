@@ -1,0 +1,63 @@
+{
+  "mappings": [
+    {
+      "name": "tender-service: a document version that is not named behind a library item or a prequalification answers 404",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/00000000-0000-4000-8000-0000000000ff"
+      },
+      "response": {
+        "status": 404,
+        "headers": { "Content-Type": "application/problem+json" },
+        "jsonBody": { "type": "about:blank", "title": "Not Found", "status": 404, "errorCode": "DOCUMENT_NOT_FOUND" }
+      }
+    },
+    {
+      "name": "tender-service: a deleted tenant-level version",
+      "priority": 2,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/00000000-0000-4000-8000-0000000000de"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "id": "00000000-0000-4000-8000-0000000000de",
+          "tenant_purpose": "library_item",
+          "name": "Retired policy",
+          "media_type": "application/pdf",
+          "size_bytes": 2048,
+          "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "ingest_state": "indexed",
+          "deleted": true,
+          "received_at": "2026-12-01T09:30:00Z"
+        }
+      }
+    },
+    {
+      "name": "tender-service: any other tenant-level version exists and may be named",
+      "priority": 5,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/[0-9a-f-]{36}"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "id": "{{request.pathSegments.[6]}}",
+          "tenant_purpose": "library_item",
+          "name": "Quality policy",
+          "media_type": "application/pdf",
+          "size_bytes": 1024,
+          "content_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+          "ingest_state": "indexed",
+          "deleted": false,
+          "received_at": "2026-12-01T09:30:00Z"
+        }
+      }
+    }
+  ]
+}
