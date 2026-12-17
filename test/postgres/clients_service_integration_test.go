@@ -553,13 +553,34 @@ func TestTheKeyServiceAndTheCatalogAreAskedOnlyWhereARequestNeedsThem(t *testing
 	assert.Len(t, page.Items, 1)
 }
 
+func TestAnArchivedClientIsEditedAndStaysArchived(t *testing.T) {
+	f := newServiceFixture(t, appPool(t))
+	created := f.create(t, "Acme", "")
+	archived, err := f.svc.Archive(f.ctx(f.tenant), f.admin(), created.Client.ID, 1)
+	require.NoError(t, err)
+
+	_, err = f.svc.Update(f.ctx(f.tenant), f.admin(), created.Client.ID, 2, body(t, `{"name":"Acme Holdings"}`))
+	require.NoError(t, err, "LLD §2.1 item 9")
+
+	got, err := f.svc.Get(f.ctx(f.tenant), f.admin(), created.Client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Acme Holdings", got.Client.Name)
+	require.NotNil(t, got.Client.ArchivedAt)
+	assert.True(t, archived.Client.ArchivedAt.Equal(*got.Client.ArchivedAt))
+}
+
 func TestAClosedTenantRefusesEveryWrite(t *testing.T) {
 	f := newServiceFixture(t, appPool(t))
 	created := f.create(t, "Acme", "")
+	archived := f.create(t, "Old Acme", "")
+	_, err := f.svc.Archive(f.ctx(f.tenant), f.admin(), archived.Client.ID, 1)
+	require.NoError(t, err)
 	before := tallyOf(t, f.tenant)
 	commitAs(t, "cr_app", f.tenant, func(tx pgx.Tx) { exec(t, tx, `INSERT INTO tenant_closure (tenant_id) VALUES ($1)`, f.tenant) })
 
-	_, err := f.svc.Create(f.ctx(f.tenant), f.admin(), key("key-closed-1", "fp"), body(t, `{"name":"Late","kind":"owner"}`))
+	_, err = f.svc.Restore(f.ctx(f.tenant), f.admin(), archived.Client.ID, 2)
+	assert.Equal(t, "TENANT_CLOSED", codeNameOf(t, err))
+	_, err = f.svc.Create(f.ctx(f.tenant), f.admin(), key("key-closed-1", "fp"), body(t, `{"name":"Late","kind":"owner"}`))
 	assert.Equal(t, "TENANT_CLOSED", codeNameOf(t, err))
 	_, err = f.svc.Update(f.ctx(f.tenant), f.admin(), created.Client.ID, 1, body(t, `{"name":"Later"}`))
 	assert.Equal(t, "TENANT_CLOSED", codeNameOf(t, err))

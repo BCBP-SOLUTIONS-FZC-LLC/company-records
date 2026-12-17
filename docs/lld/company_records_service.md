@@ -239,7 +239,7 @@ One row for the whole database. No row-level security.
 | :--- | :--- | :--- |
 | `id` | `uuid` | Primary key. |
 | `tenant_id` | `uuid NOT NULL` | |
-| `name` | `text NOT NULL` | 1 to 200 characters. |
+| `name` | `text NOT NULL` | 1 to 200 characters, trimmed. A name of spaces only is refused. |
 | `kind` | `text NOT NULL` | CHECK `kind IN ('owner', 'consultant')`. |
 | `sector`, `region` | `text` | 1 to 64 characters each. NULL when none. |
 | `portal_url` | `text` | An `https` URL of at most 2,048 characters. |
@@ -271,7 +271,7 @@ Indexes: the unique index serves both the client match and the erasure lookup.
 | :--- | :--- | :--- |
 | `id` | `uuid` | Primary key. |
 | `tenant_id` | `uuid NOT NULL` | |
-| `name` | `text NOT NULL` | 1 to 200 characters. |
+| `name` | `text NOT NULL` | 1 to 200 characters, trimmed. A name of spaces only is refused. |
 | `erp_reference` | `text` | The vendor's id in the tenant's ERP; at most 100 characters. |
 | `client_approvals` | `jsonb NOT NULL DEFAULT '{}'` | Client id to `approved`, `not_approved` or `pending_prequalification`. |
 | `prequalified_until` | `date` | End of the vendor's own prequalification. |

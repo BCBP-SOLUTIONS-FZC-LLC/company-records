@@ -13,16 +13,6 @@
       "reason": "The cursor query parameter is an opaque string in the spec with no pattern; the code answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
     },
     {
-      "id": "89f188",
-      "operation": "GET /api/v1/clients/{client_id}",
-      "check": "status_code_conformance",
-      "failure": "UndefinedStatusCode",
-      "signature": "400",
-      "first_seen": "2026-12-17",
-      "last_seen": "2026-12-17",
-      "reason": "The spec documents 200, 401, 403, 404, 500 and 503 for the read; the code answers 400 VALIDATION_FAILED for a client_id that is no UUID (LLD §4.2). The operation lacks a 400 response."
-    },
-    {
       "id": "fc1c77",
       "operation": "PATCH /api/v1/clients/{client_id}",
       "check": "positive_data_acceptance",
@@ -30,7 +20,7 @@
       "signature": "400",
       "first_seen": "2026-12-17",
       "last_seen": "2026-12-17",
-      "reason": "Two contacts of one client cannot share an email address ignoring case (LLD §4.6 item 3); the Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid body."
+      "reason": "Two contacts of one client cannot share an email address ignoring case (LLD §4.6 item 3); the Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid body. A name of spaces only is refused with the same code (LLD §3.2)."
     },
     {
       "id": "0e42b3",
@@ -50,7 +40,7 @@
       "signature": "400",
       "first_seen": "2026-12-17",
       "last_seen": "2026-12-17",
-      "reason": "Two contacts of one client cannot share an email address ignoring case (LLD §4.6 item 3); the Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid create body."
+      "reason": "Two contacts of one client cannot share an email address ignoring case (LLD §4.6 item 3); the Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid create body, as it does for a name of spaces only (LLD §3.2)."
     },
     {
       "id": "0ef888",

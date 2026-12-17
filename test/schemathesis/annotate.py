@@ -26,13 +26,10 @@ REASONS = {
         "The cursor query parameter is an opaque string in the spec with no pattern; the code answers 400 "
         "INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
     ),
-    ("GET /api/v1/clients/{client_id}", "status_code_conformance", "400"): (
-        "The spec documents 200, 401, 403, 404, 500 and 503 for the read; the code answers 400 VALIDATION_FAILED "
-        "for a client_id that is no UUID (LLD §4.2). The operation lacks a 400 response."
-    ),
     ("PATCH /api/v1/clients/{client_id}", "positive_data_acceptance", "400"): (
         "Two contacts of one client cannot share an email address ignoring case (LLD §4.6 item 3); the Contact "
-        "schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid body."
+        "schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid body. "
+        "A name of spaces only is refused with the same code (LLD §3.2)."
     ),
     ("PATCH /api/v1/clients/{client_id}", "positive_data_acceptance", "422"): (
         "The PackagingRules schema bounds lengths and patterns, but not the characters a file system refuses in a "
@@ -46,7 +43,7 @@ REASONS = {
     ("POST /api/v1/clients", "positive_data_acceptance", "400"): (
         "Two contacts of one client cannot share an email address ignoring case (LLD §4.6 item 3); the Contact "
         "schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid "
-        "create body."
+        "create body, as it does for a name of spaces only (LLD §3.2)."
     ),
 }
 

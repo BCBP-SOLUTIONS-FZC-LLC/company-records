@@ -146,6 +146,7 @@ func (h clientHandlers) create(c *gin.Context) {
 		AbortWithError(c, err)
 		return
 	}
+	f.Name = trimmed(f.Name)
 	if err := Fields(checkFields(f, true)...); err != nil {
 		AbortWithError(c, err)
 		return
@@ -175,6 +176,7 @@ func (h clientHandlers) update(c *gin.Context) {
 		AbortWithError(c, err)
 		return
 	}
+	b.Name = trimmed(b.Name)
 	if err := Fields(append(checkFields(b.Fields, false), checkVersion(b.RecordVersion))...); err != nil {
 		AbortWithError(c, err)
 		return
@@ -243,6 +245,14 @@ func checkVersion(v *int64) *errcode.FieldError {
 		return &errcode.FieldError{Field: "record_version", Message: "is required and at least 1"}
 	}
 	return nil
+}
+
+func trimmed(f client.Field[string]) client.Field[string] {
+	if f.Value != nil {
+		s := strings.TrimSpace(*f.Value)
+		f.Value = &s
+	}
+	return f
 }
 
 // checkFields holds the limits of the ClientCreate and ClientUpdate schemas. A create names a name and a kind.

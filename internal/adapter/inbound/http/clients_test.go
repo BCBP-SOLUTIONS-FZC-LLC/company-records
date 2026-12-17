@@ -217,6 +217,7 @@ func TestCreateRefusesABodyThatBreaksTheSchema(t *testing.T) {
 	}{
 		{"no name", `{"kind":"owner"}`, "name"},
 		{"an empty name", `{"name":"","kind":"owner"}`, "name"},
+		{"a name of spaces", `{"name":"  ","kind":"owner"}`, "name"},
 		{"a null name", `{"name":null,"kind":"owner"}`, "name"},
 		{"a name of 201 characters", `{"name":"` + long(201) + `","kind":"owner"}`, "name"},
 		{"a name with a control character", `{"name":"a\u0000b","kind":"owner"}`, "name"},
@@ -357,6 +358,20 @@ func TestAServiceRefusalIsAnsweredAsItsProblem(t *testing.T) {
 	svc := &fakeClients{err: conflict}
 	got := clientCall(clientEngine(svc), "PATCH", "/api/v1/clients/"+clientRow.String(), `{"record_version":1}`)
 	assert.EqualValues(t, 9, got.body["current_record_version"])
+}
+
+func TestAClientNameIsTrimmed(t *testing.T) {
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", "/api/v1/clients", `{"name":" Acme Ltd ","kind":"owner"}`},
+		{"PATCH", "/api/v1/clients/" + clientRow.String(), `{"record_version":1,"name":" Acme Ltd "}`},
+	} {
+		svc := &fakeClients{result: clients.Result{Client: clientRowOf()}}
+
+		clientCall(clientEngine(svc), c.method, c.path, c.body, keyHeader, "key-00001")
+
+		require.NotNil(t, svc.fields.Name.Value, c.method)
+		assert.Equal(t, "Acme Ltd", *svc.fields.Name.Value, "%s (LLD §3.2)", c.method)
+	}
 }
 
 func TestUpdatePassesTheVersionAndOnlyTheFieldsNamed(t *testing.T) {

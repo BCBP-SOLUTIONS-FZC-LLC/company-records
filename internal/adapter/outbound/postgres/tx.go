@@ -35,13 +35,20 @@ func TxFrom(ctx context.Context) (pgx.Tx, bool) {
 	return tx, ok
 }
 
+// Exec runs fn in the transaction of the context, which classifies its error, or on a pooled connection.
 func Exec(ctx context.Context, pool *pgcommon.Pool, fn func(DBTX) error) error {
 	if tx, ok := TxFrom(ctx); ok {
 		return fn(tx)
 	}
-	return pool.WithConn(ctx, func(_ context.Context, conn *pgxpool.Conn) error { //nolint:wrapcheck // the caller classifies the error
-		return fn(conn)
-	})
+	err := pool.WithConn(ctx, func(_ context.Context, conn *pgxpool.Conn) error { return fn(conn) })
+	if !isCoded(err) && isUnavailable(err) {
+		return errcode.Wrap(errcode.ServiceUnavailable, "", err)
+	}
+	return err //nolint:wrapcheck // the caller names the operation
+}
+
+func isUnavailable(err error) bool {
+	return pgcommon.IsDeadlock(err) || pgcommon.IsLockNotAvailable(err) || pgcommon.IsQueryCanceled(err) || pgcommon.IsUnavailable(err)
 }
 
 var retry = pgcommon.RetryOptions{
@@ -101,7 +108,7 @@ func (t *Transactor) classify(err error) error {
 	case pgcommon.IsRLSViolation(err):
 		t.metrics.SecurityEvent("tenancy_violation")
 		return errcode.Wrap(errcode.InternalError, "", err)
-	case pgcommon.IsDeadlock(err), pgcommon.IsLockNotAvailable(err), pgcommon.IsQueryCanceled(err), pgcommon.IsUnavailable(err):
+	case isUnavailable(err):
 		return errcode.Wrap(errcode.ServiceUnavailable, "", err)
 	}
 	return fmt.Errorf("transaction: %w", err)

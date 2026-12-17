@@ -160,6 +160,15 @@ func TestATransactionWithoutATenantCommits(t *testing.T) {
 	assert.True(t, ran)
 }
 
+func TestAReadThatTimesOutOutsideATransactionAnswersServiceUnavailable(t *testing.T) {
+	err := postgres.Exec(context.Background(), appPool(t), func(db postgres.DBTX) error {
+		_, err := db.Exec(context.Background(), `DO $$ BEGIN RAISE EXCEPTION 'timeout' USING ERRCODE = '57014'; END $$`)
+		return err
+	})
+
+	assert.Equal(t, errcode.ServiceUnavailable, codeOf(t, err), "LLD §7.3")
+}
+
 func TestExecUsesTheTransactionOfTheContextOrAPooledConnection(t *testing.T) {
 	pool := appPool(t)
 	tr := postgres.NewTransactor(pool, port.NopMetrics{})

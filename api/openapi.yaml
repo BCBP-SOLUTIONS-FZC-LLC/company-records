@@ -190,6 +190,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Client'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: IDENTITY_MISSING
           content:
@@ -633,6 +639,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Vendor'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: IDENTITY_MISSING
           content:
@@ -1444,6 +1456,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LibraryItem'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: IDENTITY_MISSING
           content:
