@@ -236,6 +236,28 @@ func TestMissingClientsAreTheIdsOfNoClientOfTheTenantArchivedOnesIncluded(t *tes
 	assert.Equal(t, []uuid.UUID{foreign, unknown}, missing, "another tenant's client answers as an unknown one")
 }
 
+func TestAReadThatCannotReachTheDatabaseOrFindsAStoredRowUnreadableFails(t *testing.T) {
+	f := newVendorStoreFixture(t)
+	v := f.add(t, vendor.Vendor{Name: "Unreadable"})
+	gone, cancel := context.WithCancel(tenant2ctx(f.tenant))
+	cancel()
+
+	_, errList := f.store.List(gone, f.tenant, vendor.ListQuery{Limit: 10})
+	_, errClients := f.store.MissingClients(gone, f.tenant, []uuid.UUID{newID()})
+	_, errGet := f.store.Get(gone, f.tenant, v.ID)
+
+	assert.Error(t, errList)
+	assert.Error(t, errClients)
+	assert.Error(t, errGet)
+
+	_, err := admin(t).Exec(context.Background(), `UPDATE vendor SET client_approvals = '[]'::jsonb WHERE id = $1`, v.ID)
+	require.NoError(t, err)
+	_, errRead := f.store.Get(tenant2ctx(f.tenant), f.tenant, v.ID)
+	_, errPage := f.store.List(tenant2ctx(f.tenant), f.tenant, vendor.ListQuery{Limit: 10})
+	assert.ErrorContains(t, errRead, "read client approvals")
+	assert.ErrorContains(t, errPage, "read client approvals")
+}
+
 func TestTheListFiltersPagesAndNamesTradesWithoutAQueryPerVendor(t *testing.T) {
 	f := newVendorStoreFixture(t)
 	civil, plant := f.trade(t, f.tenant, "Civil", false), f.trade(t, f.tenant, "Plant", true)
