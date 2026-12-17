@@ -37,6 +37,25 @@ func IsDepartmentApprover(id identity.Identity, dept uuid.UUID) bool {
 	return id.LevelIn(dept) == identity.LevelApprover
 }
 
+// MaintainsClientsByRole is the part of the client maintainers a role decides, with no department read (LLD §7.3).
+func MaintainsClientsByRole(id identity.Identity) bool { return id.IsTenderAdmin() }
+
+// MaintainsClients: a Tender/BD user or a Tender Admin changes the client register (LLD §4.6).
+func (s SystemDepartments) MaintainsClients(id identity.Identity) bool {
+	return MaintainsClientsByRole(id) || s.IsTenderBD(id)
+}
+
+// ReadsClientContactsByRole is the part of the contact readers a role decides, with no department read.
+func ReadsClientContactsByRole(id identity.Identity) bool {
+	return id.IsTenderAdmin() || id.IsTenantAdmin()
+}
+
+// ReadsClientContacts: a Tender/BD user, a Contracts user, a Tender Admin and a Tenant Admin read a client's contacts
+// and correspondence addresses (LLD §4.6 item 1).
+func (s SystemDepartments) ReadsClientContacts(id identity.Identity) bool {
+	return ReadsClientContactsByRole(id) || s.IsTenderBD(id) || s.IsContracts(id)
+}
+
 func IsTenderAdmin(id identity.Identity) bool { return id.IsTenderAdmin() }
 
 func IsTenantAdmin(id identity.Identity) bool { return id.IsTenantAdmin() }

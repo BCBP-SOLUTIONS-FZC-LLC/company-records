@@ -51,6 +51,37 @@ func TestIsDepartmentApprover_NamesTheDepartmentConcerned(t *testing.T) {
 	assert.False(t, IsDepartmentApprover(id, uuid.New()))
 }
 
+func TestClientMaintainersAreTenderBDMembersAndTheTenderAdmin(t *testing.T) {
+	sys := SystemDepartments{TenderBD: uuid.New(), Procurement: uuid.New(), Contracts: uuid.New()}
+	member := func(dept uuid.UUID) identity.Identity {
+		return identity.Identity{Departments: map[uuid.UUID]identity.Level{dept: identity.LevelPreparator}}
+	}
+
+	assert.True(t, sys.MaintainsClients(member(sys.TenderBD)))
+	assert.True(t, sys.MaintainsClients(identity.Identity{Roles: []string{identity.RoleTenderAdmin}}))
+	assert.False(t, sys.MaintainsClients(member(sys.Contracts)), "Contracts reads clients and does not change them")
+	assert.False(t, sys.MaintainsClients(member(sys.Procurement)))
+	assert.False(t, sys.MaintainsClients(identity.Identity{Roles: []string{identity.RoleTenantAdmin}}), "a Tenant Admin reads clients only")
+	assert.True(t, MaintainsClientsByRole(identity.Identity{Roles: []string{identity.RoleTenderAdmin}}))
+	assert.False(t, MaintainsClientsByRole(member(sys.TenderBD)))
+}
+
+func TestClientContactsAreReadByTenderBDContractsAndBothAdmins(t *testing.T) {
+	sys := SystemDepartments{TenderBD: uuid.New(), Procurement: uuid.New(), Contracts: uuid.New()}
+	member := func(dept uuid.UUID) identity.Identity {
+		return identity.Identity{Departments: map[uuid.UUID]identity.Level{dept: identity.LevelReviewer}}
+	}
+
+	assert.True(t, sys.ReadsClientContacts(member(sys.TenderBD)))
+	assert.True(t, sys.ReadsClientContacts(member(sys.Contracts)))
+	assert.True(t, sys.ReadsClientContacts(identity.Identity{Roles: []string{identity.RoleTenderAdmin}}))
+	assert.True(t, sys.ReadsClientContacts(identity.Identity{Roles: []string{identity.RoleTenantOwner}}))
+	assert.False(t, sys.ReadsClientContacts(member(sys.Procurement)))
+	assert.False(t, sys.ReadsClientContacts(identity.Identity{}))
+	assert.True(t, ReadsClientContactsByRole(identity.Identity{Roles: []string{identity.RoleTenantAdmin}}))
+	assert.False(t, ReadsClientContactsByRole(member(sys.Contracts)))
+}
+
 func TestAdminRoles(t *testing.T) {
 	assert.True(t, IsTenderAdmin(identity.Identity{Roles: []string{identity.RoleTenderAdmin}}))
 	assert.False(t, IsTenderAdmin(identity.Identity{Roles: []string{identity.RoleTenantAdmin}}))
