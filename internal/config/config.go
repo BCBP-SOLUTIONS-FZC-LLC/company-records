@@ -72,9 +72,6 @@ type Database struct {
 	JobMaxConns      int32
 	StatementTimeout time.Duration
 	LockTimeout      time.Duration
-	TxRetryAttempts  int64
-	TxRetryMin       time.Duration
-	TxRetryMax       time.Duration
 }
 
 type Events struct {
@@ -185,7 +182,7 @@ func loadProcess(r *reader, w Workload) Process {
 }
 
 func loadDatabase(r *reader, w Workload) Database {
-	d := Database{
+	return Database{
 		URLFile:          SecretFile(r.required("DATABASE_URL_FILE", w == API)),
 		RelayURLFile:     SecretFile(r.required("OUTBOX_RELAY_DATABASE_URL_FILE", w == API || w == Jobs)),
 		AuditURLFile:     SecretFile(r.required("AUDIT_DATABASE_URL_FILE", w == API)),
@@ -198,14 +195,7 @@ func loadDatabase(r *reader, w Workload) Database {
 		JobMaxConns:      r.conns("JOB_DB_MAX_CONNS", 4),
 		StatementTimeout: r.limit("PG_STATEMENT_TIMEOUT", 5*time.Second),
 		LockTimeout:      r.limit("PG_LOCK_TIMEOUT", 2*time.Second),
-		TxRetryAttempts:  r.count("TX_RETRY_ATTEMPTS", 5),
-		TxRetryMin:       r.duration("TX_RETRY_MIN", 10*time.Millisecond),
-		TxRetryMax:       r.duration("TX_RETRY_MAX", 200*time.Millisecond),
 	}
-	if d.TxRetryMin > d.TxRetryMax {
-		r.invalid = append(r.invalid, "TX_RETRY_MIN (must not exceed TX_RETRY_MAX)")
-	}
-	return d
 }
 
 func loadEvents(r *reader, w Workload) Events {

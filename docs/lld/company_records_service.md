@@ -661,7 +661,7 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 ### 7.4 Observability
 
 1. Logs, metrics and traces go through platform-gincommon. A log line carries the tenant, the route, the record id and the trace id, and never a contact, an address, a title, a summary or an answer text.
-2. Service metrics, prefixed `tender_management_company_records_`: `security_events_total{event}`, `peer_unmapped_errors_total{dependency,code}`, `erasure_key_missing_total`, `catalog_code_missing_total{code}`, `contact_hash_stale_tenants` (pushed by the re-hash job), `document_check_refusals_total{reason}`, and the job metrics of §7.1. The platform libraries export the HTTP, dependency, outbox and audit-delivery metrics.
+2. Service metrics, prefixed `tender_management_company_records_`: `security_events_total{event}`, `peer_unmapped_errors_total{dependency,code}`, `erasure_key_missing_total`, `catalog_code_missing_total{code}`, `contact_hash_stale_tenants` (pushed by the re-hash job), `document_check_refusals_total{reason}`, `idempotency_outcomes_total{result}`, `job_items_total{result}` and the other job metrics of §7.1. The platform libraries export the HTTP, dependency, outbox and audit-delivery metrics.
 3. Objectives, over 30 days: availability 99.9 percent of user and mesh requests answer without a `5xx`; 99 percent of user reads answer within 300 ms; 99 percent of writes answer within 1 s, the document check included. The mesh records read and the deletion route are left out of the latency objectives.
 4. The alert rules are in `company_records_alerts.yaml`, tested by `company_records_alerts_test.yaml`:
 
@@ -711,7 +711,7 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 | Liveness | `/healthz`, which checks no dependency | Every 10 s, 3 failures |
 | Readiness | `/readyz`, one `SELECT 1` on the API pool within 1 s; OpenBao, the Catalog and the Tender Service are reported but never gate it | Every 5 s, 2 failures |
 
-2. At start the service checks the pool roles (§6.1 item 4), reads the epoch entry from OpenBao and refuses to start while `service_state.restore_epoch` is below it.
+2. At start the service checks the pool roles (§6.1 item 4), reads the epoch entry from OpenBao and refuses to start while `service_state.restore_epoch` is below it or the entry is missing.
 3. On the termination signal a pod fails readiness, waits 5 seconds, stops the relay and audit delivery from claiming, drains in-flight requests within `SHUTDOWN_GRACE` and exits.
 4. The migration Job connects directly, bypassing the pooler, sets `lock_timeout` to 5 seconds, builds an index on a populated table with `CREATE INDEX CONCURRENTLY`, and changes a column by expand and contract over two releases (Tender HLD §19.3). Migrations are numbered up/down pairs and idempotent. A failed Job stops the rollout.
 5. Configuration arrives as environment variables through the chart; secrets arrive as mounted files.

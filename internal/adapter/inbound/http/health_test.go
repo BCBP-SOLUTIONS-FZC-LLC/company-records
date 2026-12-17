@@ -36,6 +36,19 @@ func TestReadyzGatesOnTheDatabaseOnly(t *testing.T) {
 	assert.Contains(t, down.Body.String(), `"database":"unavailable"`)
 }
 
+func TestReadyzStaysReadyWhileAPeerHangs(t *testing.T) {
+	hangs := PingFunc(func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	answers := PingFunc(func(ctx context.Context) error { return ctx.Err() })
+
+	w := probe(answers, []Dependency{{Name: "catalog", Ping: hangs}}, nil)
+
+	assert.Equal(t, http.StatusOK, w.Code, "the hanging peer used up the database's time (LLD §8.1)")
+	assert.Contains(t, w.Body.String(), `"catalog":"unavailable"`)
+}
+
 func TestReadyzFailsWhileShuttingDown(t *testing.T) {
 	w := probe(okPing(), nil, func() bool { return true })
 

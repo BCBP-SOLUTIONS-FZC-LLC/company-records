@@ -35,8 +35,11 @@ func readyz(db Pinger, info []Dependency, shuttingDown func() bool) gin.HandlerF
 		ctx, cancel := context.WithTimeout(c.Request.Context(), readyTimeout)
 		defer cancel()
 
-		infoResults := probeAll(ctx, info)
+		// The peers are asked beside the database, so one that hangs takes none of its time.
+		peers := make(chan map[string]string, 1)
+		go func() { peers <- probeAll(ctx, info) }()
 		dbErr := db.Ping(ctx)
+		infoResults := <-peers
 
 		body := gin.H{"checks": gin.H{"database": status(dbErr)}, "info": infoResults}
 		if dbErr != nil {

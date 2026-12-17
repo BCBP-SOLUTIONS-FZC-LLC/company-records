@@ -38,6 +38,7 @@ func TestClassify(t *testing.T) {
 		{name: "a closed tenant (§3.10)", err: closed, want: &errcode.TenantClosed},
 		{name: "deadlock that survived the retries", err: deadlock, want: &errcode.ServiceUnavailable},
 		{name: "lock timeout (§3.10)", err: lock, want: &errcode.ServiceUnavailable},
+		{name: "statement timeout (§7.3)", err: &pgconn.PgError{Code: "57014"}, want: &errcode.ServiceUnavailable},
 		{name: "a row of another tenant", err: rls, want: &errcode.InternalError},
 		{name: "a coded error passes unchanged", err: coded, want: &errcode.ValidationFailed},
 	}

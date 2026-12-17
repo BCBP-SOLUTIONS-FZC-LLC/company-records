@@ -39,11 +39,10 @@ func TestReadEpoch_ReadsTheEntryOfTheKeyValueStore(t *testing.T) {
 	assert.Equal(t, "/v1/secret/data/company-records/restore-epoch", path)
 }
 
-func TestReadEpoch_NoEntryYet_IsEpochZero(t *testing.T) {
-	got, err := epochClient(t, http.StatusNotFound, "", nil).ReadEpoch(context.Background())
+func TestReadEpoch_MissingEntry_IsRefused(t *testing.T) {
+	_, err := epochClient(t, http.StatusNotFound, "", nil).ReadEpoch(context.Background())
 
-	require.NoError(t, err)
-	assert.Zero(t, got)
+	assert.ErrorIs(t, err, ErrNoEpoch, "a lost entry would hide a database restored too far back")
 }
 
 func TestReadEpoch_EngineDown_AnswersEncryptionUnavailable(t *testing.T) {
