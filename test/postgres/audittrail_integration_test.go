@@ -54,6 +54,27 @@ func TestAnAuditEntryCommitsWithTheChangeAndRepeatsWriteOnce(t *testing.T) {
 	assert.Zero(t, count(t, begin(t, "cr_app", newID()), `SELECT count(*) FROM pending_audit_entries`), "another tenant reads none")
 }
 
+func TestAnAuditEntryReportsAnUnreadableMetadataAndADatabaseFailure(t *testing.T) {
+	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
+	require.NoError(t, err)
+	trail := audittrail.New(enq)
+	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
+	tenant := newID()
+	entry := port.AuditEntry{TenantID: tenant, Action: "trade.created", ActorID: newID(), OccurredAt: time.Now(), KeyParts: []string{"t", "1", "1"}}
+
+	err = tr.RunInTenantTx(context.Background(), tenant, func(ctx context.Context) error {
+		bad := entry
+		bad.Metadata = map[string]any{"channel": make(chan int)}
+		assert.ErrorContains(t, trail.Record(ctx, bad), "audit metadata")
+
+		poison(t, ctx)
+		assert.ErrorContains(t, trail.Record(ctx, entry), "enqueue audit entry")
+		return assert.AnError
+	})
+
+	require.ErrorIs(t, err, assert.AnError)
+}
+
 func TestAnAuditEntryOfARolledBackChangeIsNotWritten(t *testing.T) {
 	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
 	require.NoError(t, err)

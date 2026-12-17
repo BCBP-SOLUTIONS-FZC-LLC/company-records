@@ -44,6 +44,20 @@ func TestEventsCommitWithTheChange(t *testing.T) {
 	assert.Contains(t, payloads[0], `"record_version": 1`)
 }
 
+func TestEnqueueReportsADatabaseFailure(t *testing.T) {
+	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
+	tenant := newID()
+	ctx := identity.With(context.Background(), identity.Identity{TenantID: tenant, UserID: newID()})
+
+	err := tr.RunInTenantTx(ctx, tenant, func(ctx context.Context) error {
+		poison(t, ctx)
+		assert.ErrorContains(t, postgres.NewOutbox().Enqueue(ctx, port.Event{Type: "CompanyClientChanged", TenantID: tenant, Subject: newID().String(), Payload: map[string]any{"record_version": 1}}), "enqueue CompanyClientChanged")
+		return assert.AnError
+	})
+
+	require.ErrorIs(t, err, assert.AnError)
+}
+
 func TestEventsOfARolledBackChangeAreNotWritten(t *testing.T) {
 	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
 	tenant := newID()

@@ -42,6 +42,38 @@ func (f storeFixture) in(t *testing.T, fn func(ctx context.Context)) {
 	}))
 }
 
+func TestEveryStoreCallReportsADatabaseFailure(t *testing.T) {
+	f := newStoreFixture(t)
+	key := "key-" + newID().String()
+	until := f.now.Add(time.Minute)
+
+	err := f.tr.RunInTenantTx(context.Background(), f.tenant, func(ctx context.Context) error {
+		poison(t, ctx)
+		_, errLock := f.store.Lock(ctx, f.tenant, key)
+		_, errInsert := f.store.InsertCompleted(ctx, f.tenant, key, "fp", idempotency.Result{Status: http.StatusOK})
+		errTake := f.store.TakeOver(ctx, f.tenant, key, until)
+		errComplete := f.store.Complete(ctx, f.tenant, key, idempotency.Result{Status: http.StatusOK})
+		errRelease := f.store.Release(ctx, f.tenant, key)
+		_, errDelete := f.store.Delete(ctx, f.tenant, []string{key})
+		for name, e := range map[string]error{"lock": errLock, "insert": errInsert, "take over": errTake, "complete": errComplete, "release": errRelease, "delete": errDelete} {
+			assert.Error(t, e, name)
+		}
+		return assert.AnError
+	})
+
+	require.ErrorIs(t, err, assert.AnError)
+}
+
+func TestClaimExpiredReportsADatabaseFailure(t *testing.T) {
+	f := newStoreFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := f.store.ClaimExpired(ctx, 10)
+
+	assert.Error(t, err)
+}
+
 func TestACompletedKeyIsFoundAndReplays(t *testing.T) {
 	f := newStoreFixture(t)
 	key, result := "key-"+newID().String(), idempotency.Result{Status: http.StatusCreated, ID: newID()}

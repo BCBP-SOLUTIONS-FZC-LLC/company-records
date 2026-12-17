@@ -137,6 +137,29 @@ func TestDeletionRunsUnderTheDeletionRoleOnly(t *testing.T) {
 	assert.Error(t, err, "and holds no delete privilege on a client")
 }
 
+// poison aborts the transaction of ctx, so every later statement in it fails with a database error.
+func poison(t *testing.T, ctx context.Context) {
+	t.Helper()
+	tx, ok := postgres.TxFrom(ctx)
+	require.True(t, ok)
+	_, err := tx.Exec(ctx, `SELECT 1/0`)
+	require.Error(t, err)
+}
+
+func TestATransactionWithoutATenantCommits(t *testing.T) {
+	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
+	ran := false
+
+	err := tr.RunInTx(context.Background(), func(ctx context.Context) error {
+		_, ok := postgres.TxFrom(ctx)
+		ran = ok
+		return nil
+	})
+
+	require.NoError(t, err)
+	assert.True(t, ran)
+}
+
 func TestExecUsesTheTransactionOfTheContextOrAPooledConnection(t *testing.T) {
 	pool := appPool(t)
 	tr := postgres.NewTransactor(pool, port.NopMetrics{})
