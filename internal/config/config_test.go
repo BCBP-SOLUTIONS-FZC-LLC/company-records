@@ -1,0 +1,224 @@
+package config
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"math/big"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func apiEnv() map[string]string {
+	return map[string]string{
+		"APP_ENV":                          "dev",
+		"OTEL_EXPORTER_OTLP_ENDPOINT":      "http://otel:4317",
+		"DATABASE_URL_FILE":                "/secrets/app",
+		"OUTBOX_RELAY_DATABASE_URL_FILE":   "/secrets/relay",
+		"AUDIT_DATABASE_URL_FILE":          "/secrets/audit",
+		"COMPANY_RECORDS_EVENTS_TOPIC_ARN": "arn:aws:sns:eu-west-1:1:companyrecords-events",
+		"OPENBAO_ADDR":                     "http://openbao:8200",
+		"TRANSIT_MOUNT":                    "transit",
+		"TRANSIT_ERASURE_KEY_TEMPLATE":     "tender-erasure-{tenant_id}",
+		"TENDER_BASE_URL":                  "http://tender-service",
+		"CATALOG_BASE_URL":                 "http://catalog",
+		"CALLER_GATEWAY":                   "gateway",
+		"CALLER_TENDER_SERVICE":            "tender-app/tender-service",
+		"CALLER_TENDER_DEPARTURE":          "tender-app/tender-departure",
+		"CALLER_METRICS_SCRAPER":           "monitoring/scraper",
+	}
+}
+
+func jobsEnv() map[string]string {
+	return map[string]string{
+		"APP_ENV":                        "dev",
+		"OTEL_EXPORTER_OTLP_ENDPOINT":    "http://otel:4317",
+		"JOB_DATABASE_URL_FILE":          "/secrets/job",
+		"OUTBOX_RELAY_DATABASE_URL_FILE": "/secrets/relay",
+	}
+}
+
+func TestLoadAPIDefaults(t *testing.T) {
+	cfg, err := Load(API, MapSource(apiEnv()))
+	require.NoError(t, err)
+
+	assert.Equal(t, "company-records", cfg.Process.ServiceName)
+	assert.Equal(t, "tender_management", cfg.Process.ObservabilityDomain)
+	assert.Equal(t, 8080, cfg.Process.HTTPPort)
+	assert.Equal(t, 9090, cfg.Process.MetricsPort)
+	assert.Equal(t, 25*time.Second, cfg.Process.ShutdownGrace)
+	assert.Equal(t, 15*time.Minute, cfg.Process.FreshAuthMaxAge)
+	assert.InDelta(t, 1.0, cfg.Process.TraceSampleRatio, 0, "development samples every root")
+	assert.True(t, cfg.Process.IsDev())
+	assert.Equal(t, 5*time.Second, cfg.Database.StatementTimeout)
+	assert.True(t, cfg.Database.PGBouncerMode)
+	assert.Equal(t, 2*time.Second, cfg.Transit.Timeout)
+	assert.Equal(t, "company-records/restore-epoch", cfg.Transit.EpochKVPath)
+	assert.Equal(t, time.Second, cfg.Peers["TENDER"].Timeout)
+	assert.Equal(t, time.Second, cfg.Peers["CATALOG"].Timeout)
+	assert.Equal(t, 8*24*time.Hour, cfg.Events.OutboxPruneAfter)
+	assert.Equal(t, "company-records", cfg.Audit.SourceService, "the audit source defaults to the service")
+	assert.Empty(t, cfg.Audit.BaseURL)
+	assert.Equal(t, "tender-app/tender-service", cfg.Callers.TenderService)
+}
+
+func TestLoadNamesEveryMissingVariable(t *testing.T) {
+	_, err := Load(API, MapSource(map[string]string{}))
+
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, ErrInvalid))
+	for _, name := range []string{"APP_ENV", "DATABASE_URL_FILE", "OUTBOX_RELAY_DATABASE_URL_FILE", "AUDIT_DATABASE_URL_FILE",
+		"COMPANY_RECORDS_EVENTS_TOPIC_ARN", "TRANSIT_ERASURE_KEY_TEMPLATE", "TENDER_BASE_URL", "CATALOG_BASE_URL", "CALLER_GATEWAY",
+		"CALLER_TENDER_SERVICE", "CALLER_TENDER_DEPARTURE", "CALLER_METRICS_SCRAPER"} {
+		assert.Contains(t, err.Error(), name)
+	}
+}
+
+func TestLoadReportsInvalidValuesWithTheMissingOnes(t *testing.T) {
+	env := apiEnv()
+	delete(env, "CATALOG_BASE_URL")
+	env["TRANSIT_TIMEOUT"] = "soon"
+	env["AUDIT_LOG_TIMEOUT"] = "forever"
+	env["HTTP_PORT"] = "70000"
+	env["LOG_LEVEL"] = "chatty"
+
+	_, err := Load(API, MapSource(env))
+
+	require.ErrorIs(t, err, ErrInvalid)
+	for _, name := range []string{"CATALOG_BASE_URL", "TRANSIT_TIMEOUT", "AUDIT_LOG_TIMEOUT", "HTTP_PORT", "LOG_LEVEL"} {
+		assert.Contains(t, err.Error(), name)
+	}
+}
+
+func TestLoadAuditSettingsComeFromThePlatformLibrary(t *testing.T) {
+	env := apiEnv()
+	env["AUDIT_LOG_BASE_URL"] = "http://audit-log"
+	env["AUDIT_SOURCE_SERVICE"] = "company-records-eu"
+
+	cfg, err := Load(API, MapSource(env))
+
+	require.NoError(t, err)
+	assert.Equal(t, "http://audit-log", cfg.Audit.BaseURL)
+	assert.Equal(t, "company-records-eu", cfg.Audit.SourceService)
+}
+
+func TestLoadRequiresPerWorkload(t *testing.T) {
+	_, err := Load(Jobs, MapSource(map[string]string{}))
+	require.Error(t, err)
+	for _, name := range []string{"JOB_DATABASE_URL_FILE", "OUTBOX_RELAY_DATABASE_URL_FILE"} {
+		assert.Contains(t, err.Error(), name)
+	}
+	assert.NotContains(t, err.Error(), "CALLER_GATEWAY", "a job takes no mesh caller")
+
+	cfg, err := Load(Jobs, MapSource(jobsEnv()))
+	require.NoError(t, err)
+	assert.Equal(t, SecretFile("/secrets/job"), cfg.Database.JobURLFile)
+
+	_, err = Load(Migrate, MapSource(map[string]string{"APP_ENV": "dev"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "MIGRATION_DATABASE_URL_FILE")
+
+	cfg, err = Load(Migrate, MapSource(map[string]string{"APP_ENV": "dev", "MIGRATION_DATABASE_URL_FILE": "/secrets/migrate"}))
+	require.NoError(t, err)
+	assert.Equal(t, SecretFile("/secrets/migrate"), cfg.Database.MigrationURLFile)
+}
+
+func TestLoadUnknownWorkload(t *testing.T) {
+	_, err := Load(Workload("cron"), MapSource(apiEnv()))
+	require.ErrorIs(t, err, ErrInvalid)
+}
+
+func TestLoadJobSchedule(t *testing.T) {
+	env := jobsEnv()
+	env["JOB_INTERVAL_SECONDS"] = "3600"
+	env["JOB_STALE_AFTER_SECONDS"] = "7200"
+	env["PROMETHEUS_PUSHGATEWAY_URL"] = "http://pushgateway:9091"
+
+	cfg, err := Load(Jobs, MapSource(env))
+
+	require.NoError(t, err)
+	assert.Equal(t, time.Hour, cfg.Process.JobInterval)
+	assert.Equal(t, 2*time.Hour, cfg.Process.JobStaleAfter)
+	assert.Equal(t, "http://pushgateway:9091", cfg.Process.PushgatewayURL)
+}
+
+func TestLoadProcessRules(t *testing.T) {
+	tests := []struct {
+		name    string
+		mutate  func(map[string]string)
+		wantErr string
+	}{
+		{name: "unknown environment", mutate: func(e map[string]string) { e["APP_ENV"] = "moon" }, wantErr: "APP_ENV"},
+		{name: "debug in production", mutate: func(e map[string]string) { e["APP_ENV"] = "prod"; e["LOG_LEVEL"] = "debug" }, wantErr: "LOG_LEVEL"},
+		{name: "sample ratio above one", mutate: func(e map[string]string) { e["OTEL_TRACES_SAMPLER_ARG"] = "2" }, wantErr: "OTEL_TRACES_SAMPLER_ARG"},
+		{name: "retry window reversed", mutate: func(e map[string]string) { e["TX_RETRY_MIN"] = "1s"; e["TX_RETRY_MAX"] = "1ms" }, wantErr: "TX_RETRY_MIN"},
+		{name: "zero statement timeout", mutate: func(e map[string]string) { e["PG_STATEMENT_TIMEOUT"] = "0s" }, wantErr: "PG_STATEMENT_TIMEOUT"},
+		{name: "pool of zero", mutate: func(e map[string]string) { e["DB_MAX_CONNS"] = "0" }, wantErr: "DB_MAX_CONNS"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := apiEnv()
+			tt.mutate(env)
+			_, err := Load(API, MapSource(env))
+			require.ErrorIs(t, err, ErrInvalid)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+
+	env := apiEnv()
+	env["APP_ENV"] = " prod "
+	cfg, err := Load(API, MapSource(env))
+	require.NoError(t, err)
+	assert.InDelta(t, 0.1, cfg.Process.TraceSampleRatio, 0)
+	assert.False(t, cfg.Process.IsDev())
+}
+
+func selfSignedPEM(t *testing.T) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test"}, IsCA: true,
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func TestLoadOpenBaoRootCAs(t *testing.T) {
+	t.Run("a PEM file is read", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "ca.pem")
+		require.NoError(t, os.WriteFile(path, selfSignedPEM(t), 0o600))
+		env := apiEnv()
+		env["OPENBAO_CA_FILE"] = path
+		cfg, err := Load(API, MapSource(env))
+		require.NoError(t, err)
+		require.NotNil(t, cfg.Transit.RootCAs)
+	})
+	for name, content := range map[string][]byte{"empty": {}, "not PEM": []byte("plain text")} {
+		t.Run(name+" file is refused", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "ca.pem")
+			require.NoError(t, os.WriteFile(path, content, 0o600))
+			env := apiEnv()
+			env["OPENBAO_CA_FILE"] = path
+			_, err := Load(API, MapSource(env))
+			require.ErrorIs(t, err, ErrInvalid)
+			assert.Contains(t, err.Error(), "OPENBAO_CA_FILE")
+		})
+	}
+	t.Run("an unreadable file is refused", func(t *testing.T) {
+		env := apiEnv()
+		env["OPENBAO_CA_FILE"] = filepath.Join(t.TempDir(), "missing.pem")
+		_, err := Load(API, MapSource(env))
+		require.ErrorIs(t, err, ErrInvalid)
+		assert.Contains(t, err.Error(), "OPENBAO_CA_FILE")
+	})
+}
