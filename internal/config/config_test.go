@@ -26,6 +26,7 @@ func apiEnv() map[string]string {
 		"OUTBOX_RELAY_DATABASE_URL_FILE":   "/secrets/relay",
 		"AUDIT_DATABASE_URL_FILE":          "/secrets/audit",
 		"COMPANY_RECORDS_EVENTS_TOPIC_ARN": "arn:aws:sns:eu-west-1:1:companyrecords-events",
+		"AWS_REGION":                       "eu-west-1",
 		"OPENBAO_ADDR":                     "http://openbao:8200",
 		"TRANSIT_MOUNT":                    "transit",
 		"TRANSIT_ERASURE_KEY_TEMPLATE":     "tender-erasure-{tenant_id}",
@@ -66,6 +67,8 @@ func TestLoadAPIDefaults(t *testing.T) {
 	assert.Equal(t, time.Second, cfg.Peers["TENDER"].Timeout)
 	assert.Equal(t, time.Second, cfg.Peers["CATALOG"].Timeout)
 	assert.Equal(t, 8*24*time.Hour, cfg.Events.OutboxPruneAfter)
+	assert.Equal(t, "eu-west-1", cfg.Events.Region)
+	assert.Empty(t, cfg.Events.EndpointURL, "only a local emulator sets an endpoint")
 	assert.Equal(t, "company-records", cfg.Audit.SourceService, "the audit source defaults to the service")
 	assert.Empty(t, cfg.Audit.BaseURL)
 	assert.Equal(t, "tender-app/tender-service", cfg.Callers.TenderService)
@@ -77,7 +80,7 @@ func TestLoadNamesEveryMissingVariable(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrInvalid))
 	for _, name := range []string{"APP_ENV", "DATABASE_URL_FILE", "OUTBOX_RELAY_DATABASE_URL_FILE", "AUDIT_DATABASE_URL_FILE",
-		"COMPANY_RECORDS_EVENTS_TOPIC_ARN", "TRANSIT_ERASURE_KEY_TEMPLATE", "TENDER_BASE_URL", "CATALOG_BASE_URL", "CALLER_GATEWAY",
+		"COMPANY_RECORDS_EVENTS_TOPIC_ARN", "AWS_REGION", "TRANSIT_ERASURE_KEY_TEMPLATE", "TENDER_BASE_URL", "CATALOG_BASE_URL", "CALLER_GATEWAY",
 		"CALLER_TENDER_SERVICE", "CALLER_TENDER_DEPARTURE", "CALLER_METRICS_SCRAPER"} {
 		assert.Contains(t, err.Error(), name)
 	}

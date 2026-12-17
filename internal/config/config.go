@@ -79,6 +79,8 @@ type Database struct {
 
 type Events struct {
 	TopicARN           string
+	Region             string
+	EndpointURL        string
 	SchemaRegistryName string
 	OutboxPollInterval time.Duration
 	OutboxPruneAfter   time.Duration
@@ -209,6 +211,8 @@ func loadDatabase(r *reader, w Workload) Database {
 func loadEvents(r *reader, w Workload) Events {
 	return Events{
 		TopicARN:           r.required("COMPANY_RECORDS_EVENTS_TOPIC_ARN", w == API),
+		Region:             r.required("AWS_REGION", w == API),
+		EndpointURL:        r.str("AWS_ENDPOINT_URL", ""),
 		SchemaRegistryName: r.str("SCHEMA_REGISTRY_NAME", "companyrecords-events"),
 		OutboxPollInterval: r.limit("OUTBOX_POLL_INTERVAL", 500*time.Millisecond),
 		OutboxPruneAfter:   r.limit("OUTBOX_PRUNE_AFTER", 8*24*time.Hour),
