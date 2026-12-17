@@ -87,7 +87,8 @@ func entryOf(e port.AuditEntry) (audit.Entry, error) {
 		SourceEventType: entryType,
 	}
 	if e.System {
-		out.Actor = audit.SystemActor()
+		// audit.SystemActor is for IAM's own services (LLD §2.6 item 5).
+		out.Actor = audit.CommercialSystemActor()
 	}
 	if e.TargetKind != "" {
 		out.Target = &audit.Target{Type: e.TargetKind, ID: e.TargetID}

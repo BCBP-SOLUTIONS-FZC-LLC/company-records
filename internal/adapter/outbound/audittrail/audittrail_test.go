@@ -38,7 +38,7 @@ func TestEntryOfASystemChangeNamesTheSystemActorAndNeedsNoTarget(t *testing.T) {
 	got, err := entryOf(port.AuditEntry{TenantID: uuid.New(), Action: "tenant.records_deleted", System: true, OccurredAt: time.Now()})
 
 	require.NoError(t, err)
-	assert.Equal(t, audit.SystemActor(), got.Actor)
+	assert.Equal(t, audit.ServiceAccountActor(uuid.MustParse("00000000-0000-0000-0000-0000000000c1")), got.Actor)
 	assert.Nil(t, got.Target)
 	assert.Empty(t, got.Metadata)
 	assert.Equal(t, "delete", got.Action)
