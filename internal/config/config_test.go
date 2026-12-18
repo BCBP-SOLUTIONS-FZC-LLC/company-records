@@ -167,6 +167,34 @@ func TestLoadEncryptionSettingsAreNotReadByAJob(t *testing.T) {
 	assert.Empty(t, cfg.Transit.Encryption.Addr)
 }
 
+func TestLoadEncryptionSettingsAreReadByAJobThatSetsTheAddress(t *testing.T) {
+	env := jobsEnv()
+	env["OPENBAO_ADDR"] = "https://openbao:8200"
+	env["TRANSIT_MOUNT"] = "transit"
+	env["TRANSIT_ERASURE_KEY_TEMPLATE"] = "tender-erasure-{tenant_id}"
+	env["ENCRYPTION_PROBE_TENANT_ID"] = "00000000-0000-4000-8000-0000000000b1"
+
+	cfg, err := Load(Jobs, MapSource(env))
+
+	require.NoError(t, err)
+	assert.Equal(t, "https://openbao:8200", cfg.Transit.Encryption.Addr)
+	assert.Equal(t, "company-records", cfg.Transit.Encryption.AuthRole)
+	assert.Equal(t, 2*time.Second, cfg.Transit.Encryption.Timeout)
+	assert.Equal(t, map[keys.Purpose]string{keys.PurposeRecords: "tender-erasure-{tenant_id}"}, cfg.Transit.Encryption.KeyTemplates)
+	assert.Equal(t, uuid.MustParse("00000000-0000-4000-8000-0000000000b1"), cfg.Transit.ProbeTenant)
+}
+
+func TestLoadEncryptionSettingsOfAJobAreCompleteOrNamedMissing(t *testing.T) {
+	env := jobsEnv()
+	env["OPENBAO_ADDR"] = "https://openbao:8200"
+
+	_, err := Load(Jobs, MapSource(env))
+
+	require.ErrorIs(t, err, ErrInvalid)
+	assert.Contains(t, err.Error(), "TRANSIT_MOUNT")
+	assert.Contains(t, err.Error(), "TRANSIT_ERASURE_KEY_TEMPLATE")
+}
+
 func TestLoadLocalEnvironment(t *testing.T) {
 	env := apiEnv()
 	env["APP_ENV"] = "local"

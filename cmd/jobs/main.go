@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	enctransit "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption/pkg/transit"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/outbox"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
@@ -21,10 +22,13 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/cmd/internal/boot"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres"
+	pgcontact "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/contact"
 	pgidem "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/idempotency"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/transit"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/config"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/identity"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/rehash"
 )
 
 const (
@@ -33,9 +37,10 @@ const (
 	exitUsage  = 2
 )
 
-type job func(ctx context.Context, cfg *config.Config, log port.Logger) (map[string]int, error)
+type job func(ctx context.Context, cfg *config.Config, log port.Logger, m port.Metrics) (map[string]int, error)
 
 var jobs = map[string]job{
+	"contact-rehash":    contactRehash,
 	"idempotency-prune": idempotencyPrune,
 	"outbox-prune":      outboxPrune,
 }
@@ -69,7 +74,7 @@ func run(args []string, src config.Source, stderr io.Writer) int {
 	log = withJob(log, name, runID)
 
 	started := time.Now()
-	items, runErr := jobs[name](ctx, cfg, log)
+	items, runErr := jobs[name](ctx, cfg, log, m)
 	outcome := port.JobSuccess
 	if runErr != nil {
 		outcome = port.JobFailure
@@ -112,7 +117,7 @@ func (l jobLog) Info(msg string, f map[string]any)  { l.Logger.Info(msg, l.merge
 func (l jobLog) Warn(msg string, f map[string]any)  { l.Logger.Warn(msg, l.merged(f)) }
 func (l jobLog) Error(msg string, f map[string]any) { l.Logger.Error(msg, l.merged(f)) }
 
-func idempotencyPrune(ctx context.Context, cfg *config.Config, log port.Logger) (map[string]int, error) {
+func idempotencyPrune(ctx context.Context, cfg *config.Config, log port.Logger, _ port.Metrics) (map[string]int, error) {
 	pool, err := postgres.Open(ctx, postgres.PoolSpec{
 		Name: "job", URLFile: cfg.Database.JobURLFile, MaxConns: cfg.Database.JobMaxConns, Role: postgres.RoleJob, TenantScoped: true,
 	}, cfg.Database, log)
@@ -123,7 +128,35 @@ func idempotencyPrune(ctx context.Context, cfg *config.Config, log port.Logger) 
 	return pruneIdempotency(ctx, pgidem.NewStore(pool, systemClock{}), postgres.NewTransactor(pool, port.NopMetrics{}))
 }
 
-func outboxPrune(ctx context.Context, cfg *config.Config, log port.Logger) (map[string]int, error) {
+// contactRehash moves each tenant's contact hashes to the latest key version of its erasure key (LLD §7.1). It needs
+// the key service as well as the database.
+func contactRehash(ctx context.Context, cfg *config.Config, log port.Logger, m port.Metrics) (map[string]int, error) {
+	if cfg.Transit.Encryption.Addr == "" {
+		return nil, errors.New("OPENBAO_ADDR, TRANSIT_MOUNT and TRANSIT_ERASURE_KEY_TEMPLATE are required by contact-rehash")
+	}
+	enc := cfg.Transit.Encryption
+	tc := enc.Transit()
+	tc.Environment = cfg.Process.AppEnv
+	crypto, err := transit.New(tc, enc.FieldOptions(), enctransit.WithLogger(log))
+	if err != nil {
+		return nil, fmt.Errorf("key service: %w", err)
+	}
+	crypto.WithMetrics(m)
+	pool, err := postgres.Open(ctx, postgres.PoolSpec{
+		Name: "job", URLFile: cfg.Database.JobURLFile, MaxConns: cfg.Database.JobMaxConns, Role: postgres.RoleJob, TenantScoped: true,
+	}, cfg.Database, log)
+	if err != nil {
+		return nil, err
+	}
+	defer pool.Close()
+	svc := rehash.New(rehash.Deps{
+		Claims: pgcontact.NewClaimer(pool), Stale: pgcontact.NewStaleStore(), Contacts: pgcontact.NewStore(), Crypto: crypto,
+		Run: postgres.NewTransactor(pool, m),
+	})
+	return rehashContacts(ctx, svc, m)
+}
+
+func outboxPrune(ctx context.Context, cfg *config.Config, log port.Logger, _ port.Metrics) (map[string]int, error) {
 	pool, err := postgres.Open(ctx, postgres.PoolSpec{
 		Name: "relay", URLFile: cfg.Database.RelayURLFile, MaxConns: cfg.Database.RelayMaxConns, Role: postgres.RoleRelay,
 	}, cfg.Database, log)

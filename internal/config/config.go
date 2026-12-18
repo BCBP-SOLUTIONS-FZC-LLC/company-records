@@ -226,13 +226,14 @@ func loadPeers(r *reader, w Workload) map[string]Peer {
 const transitTimeout = 2 * time.Second
 
 func loadTransit(r *reader, w Workload) Transit {
-	need := w == API
 	t := Transit{
 		EpochKVMount: r.str("OPENBAO_EPOCH_KV_MOUNT", "secret"),
 		EpochKVPath:  r.str("OPENBAO_EPOCH_KV_PATH", "company-records/restore-epoch"),
 		RootCAs:      loadRootCAs(r, "OPENBAO_CA_FILE"),
 	}
-	addr := r.required("OPENBAO_ADDR", need)
+	// The API needs the key service. A CronJob needs it only when it sets the address, and then needs all of it.
+	addr := r.required("OPENBAO_ADDR", w == API)
+	need := w == API || addr != ""
 	mount := r.required("TRANSIT_MOUNT", need)
 	template := r.required("TRANSIT_ERASURE_KEY_TEMPLATE", need)
 	if !need || addr == "" || mount == "" || template == "" {
