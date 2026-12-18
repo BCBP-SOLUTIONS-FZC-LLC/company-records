@@ -26,7 +26,12 @@ export BLACKBOX_URL="${BLACKBOX_URL:-http://localhost:38080}"
 ST_TENANT=$(uuid)
 ST_USER=$(uuid)
 ST_DEPARTMENTS="$BD_DEPARTMENT:approver"
-export ST_TENANT ST_USER ST_DEPARTMENTS
+# The mesh operations (schemathesis.toml): the identity of a system caller of the run's tenant, and a tenant of their
+# own for the deletion, which closes the tenant it deletes.
+ST_DEPARTURE_TENANT=$(uuid)
+ST_XFCC_TENDER_SERVICE="By=spiffe://cluster.local/ns/tender-app/sa/company-records;URI=spiffe://cluster.local/ns/tender-app/sa/tender-service"
+ST_XFCC_TENDER_DEPARTURE="By=spiffe://cluster.local/ns/tender-app/sa/company-records;URI=spiffe://cluster.local/ns/tender-app/sa/tender-departure"
+export ST_TENANT ST_USER ST_DEPARTMENTS ST_DEPARTURE_TENANT ST_XFCC_TENDER_SERVICE ST_XFCC_TENDER_DEPARTURE
 bash scripts/blackbox.sh tenant "$ST_TENANT"
 
 # Operations of the spec, "GET /api/v1/clients", in the order of the file.

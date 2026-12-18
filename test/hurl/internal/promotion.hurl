@@ -1,6 +1,6 @@
 # POST /api/v1/internal/tenants/{tenant_id}/library/items (LLD §4.10, contract §4.1): the Tender Service promotes an
 # approved answer. A new source content version makes an item (201), a repeat of it finds the item (200) and the first
-# title stands, a repeat of the key marks the replay, and a body that breaks the schema is refused with 422. Only the
+# title stands, a repeat of the key answers the stored outcome and marks the replay, and a body that breaks the schema is refused with 422. Only the
 # Tender Service principal is admitted, and only with the system identity. Every title carries this run's tag, and the
 # source content versions are this file's own.
 
@@ -89,7 +89,7 @@ HTTP 200
 jsonpath "$.version.title" == "Promoted One {{tag}}"
 jsonpath "$.version.version_no" == 1
 
-# A repeat of the first key answers the first outcome and is marked as a replay.
+# A repeat of the first key answers the stored outcome, 201 of the creation, and is marked as a replay.
 POST {{base_url}}/api/v1/internal/tenants/{{tenant}}/library/items
 x-tenant-id: {{tenant}}
 x-user-id: iam-system
@@ -106,7 +106,7 @@ Idempotency-Key: {{key_one}}
   "source_tender_id": "{{source_tender}}",
   "requested_by_user_id": "{{requester}}"
 }
-HTTP 200
+HTTP 201
 [Asserts]
 header "Idempotent-Replayed" == "true"
 jsonpath "$.item_id" == "{{item_id}}"

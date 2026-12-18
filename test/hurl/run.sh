@@ -3,7 +3,8 @@
 #
 # 1. Writes build/hurl/vars.env: the stack's URLs, a fresh tenant and user per run (the tenant's erasure key is created in
 #    OpenBao, so no run reads another run's rows), the fixed ids the WireMock stubs of test/stubs answer for, and the
-#    mesh identities of the callers. A request signs in at the moment it is sent (x-auth-time: {{newDate}}), so a run
+#    mesh identities of the callers. records_tenant and departure_tenant belong to records.hurl and deletion.hurl, which
+#    read and delete every record of their tenant. A request signs in at the moment it is sent (x-auth-time: {{newDate}}), so a run
 #    longer than the fresh-authentication limit stays fresh; only the stale and future sign-in times are fixed per run.
 #    no_identity_status is what a request with no identity gets today: 401 once GET /api/v1/clients is built, 404 until
 #    then. The list of operations still to build is NotBuilt in internal/adapter/inbound/http/routes.go.
@@ -41,6 +42,8 @@ floci_url=http://localhost:${BLACKBOX_FLOCI_PORT:-34569}
 wiremock_url=http://localhost:${BLACKBOX_WIREMOCK_PORT:-38089}
 tenant=$(uuid)
 other_tenant=$(uuid)
+records_tenant=$(uuid)
+departure_tenant=$(uuid)
 admin_user=$(uuid)
 plain_user=$(uuid)
 event_time=$now

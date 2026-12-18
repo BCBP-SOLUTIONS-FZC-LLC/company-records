@@ -189,6 +189,11 @@ func TestPromotionOfAnItemThatExistsAnswers200AndAReplayIsMarked(t *testing.T) {
 	got = meshCall(t, svc, &fakeRecords{}, tenderPrincipal, "POST", "/library/items", promotionBody(), keyHeader, "promote-key-1")
 	assert.Equal(t, 200, got.status)
 	assert.Equal(t, "true", got.headers.Get("Idempotent-Replayed"))
+
+	svc.out.Created = true
+	got = meshCall(t, svc, &fakeRecords{}, tenderPrincipal, "POST", "/library/items", promotionBody(), keyHeader, "promote-key-1")
+	assert.Equal(t, 201, got.status, "a replay of a creation answers the stored 201")
+	assert.Equal(t, "true", got.headers.Get("Idempotent-Replayed"))
 }
 
 func TestPromotionWithAReviewDateAndNoValidityEndPassesTheReviewDate(t *testing.T) {

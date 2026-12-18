@@ -50,6 +50,18 @@ ensure_resource_availability.enabled = true
 # refusal, which the Hurl suite checks.
 ignored_auth.enabled = false
 
+# The mesh operations of the Tender Service: the system identity, the principal each admits, and the tenant of the path
+# as the tenant of the identity. The deletion has a tenant of its own, which it closes.
+[[operations]]
+include-name = ["POST /api/v1/internal/tenants/{tenant_id}/library/items", "POST /api/v1/internal/tenants/{tenant_id}/clients:match", "GET /api/v1/internal/tenants/{tenant_id}/records"]
+headers = { "x-tenant-id" = "${ST_TENANT}", "x-user-id" = "iam-system", "x-tenant-roles" = "iam-system", "x-forwarded-client-cert" = "${ST_XFCC_TENDER_SERVICE}" }
+parameters = { "tenant_id" = "${ST_TENANT}" }
+
+[[operations]]
+include-name = ["DELETE /api/v1/internal/tenants/{tenant_id}/records"]
+headers = { "x-tenant-id" = "${ST_DEPARTURE_TENANT}", "x-user-id" = "iam-system", "x-tenant-roles" = "iam-system", "x-forwarded-client-cert" = "${ST_XFCC_TENDER_DEPARTURE}" }
+parameters = { "tenant_id" = "${ST_DEPARTURE_TENANT}" }
+
 # Expected statuses per operation. The default list of positive_data_acceptance is 2xx, 3xx, 401, 403, 404, 409, 429
 # and 5xx. A rule of the domain that no schema states answers 422 or 400; list the operation here with the status in
 # an [[operations]] block, for example:

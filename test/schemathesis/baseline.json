@@ -221,6 +221,46 @@
       "first_seen": "2026-12-17",
       "last_seen": "2026-12-18",
       "reason": "Two contacts of one vendor cannot share an email address ignoring case (LLD §4.7, as for a client); the Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a schema-valid create body, as it does for a name of spaces only or of control characters (LLD §3.4)."
+    },
+    {
+      "id": "b91c95",
+      "operation": "GET /api/v1/internal/tenants/{tenant_id}/records",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "400",
+      "first_seen": "2026-12-18",
+      "last_seen": "2026-12-18",
+      "reason": "The cursor query parameter of the records read is an opaque string in the spec with no pattern; the code answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.10, contract §4.3), which no schema can state."
+    },
+    {
+      "id": "4ec3c1",
+      "operation": "POST /api/v1/internal/tenants/{tenant_id}/clients:match",
+      "check": "status_code_conformance",
+      "failure": "UndefinedStatusCode",
+      "signature": "415",
+      "first_seen": "2026-12-18",
+      "last_seen": "2026-12-18",
+      "reason": "A request without a JSON content type is refused with 415 UNSUPPORTED_MEDIA_TYPE by the shared body reading, as on every route with a body; the responses of the operation do not list 415."
+    },
+    {
+      "id": "bd44d6",
+      "operation": "POST /api/v1/internal/tenants/{tenant_id}/library/items",
+      "check": "status_code_conformance",
+      "failure": "UndefinedStatusCode",
+      "signature": "415",
+      "first_seen": "2026-12-18",
+      "last_seen": "2026-12-18",
+      "reason": "A request without a JSON content type is refused with 415 UNSUPPORTED_MEDIA_TYPE by the shared body reading, as on every route with a body; the responses of the operation do not list 415."
+    },
+    {
+      "id": "7f0e4f",
+      "operation": "POST /api/v1/internal/tenants/{tenant_id}/library/items",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "422",
+      "first_seen": "2026-12-18",
+      "last_seen": "2026-12-18",
+      "reason": "The text of a promotion is required to be non-blank (LLD §3.5); the LibraryPromotionCreate schema bounds it above only, so an empty text is schema-valid and the code answers 422 VALIDATION_FAILED."
     }
   ]
 }
