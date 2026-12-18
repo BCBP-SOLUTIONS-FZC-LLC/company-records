@@ -14,6 +14,7 @@ import (
 	reflect "reflect"
 
 	client "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/client"
+	port "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 	uuid "github.com/google/uuid"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -166,6 +167,60 @@ func (m *MockContactLookup) Replace(ctx context.Context, tenantID uuid.UUID, kin
 func (mr *MockContactLookupMockRecorder) Replace(ctx, tenantID, kind, recordID, hashes any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Replace", reflect.TypeOf((*MockContactLookup)(nil).Replace), ctx, tenantID, kind, recordID, hashes)
+}
+
+// MockContactFinder is a mock of ContactFinder interface.
+type MockContactFinder struct {
+	ctrl     *gomock.Controller
+	recorder *MockContactFinderMockRecorder
+	isgomock struct{}
+}
+
+// MockContactFinderMockRecorder is the mock recorder for MockContactFinder.
+type MockContactFinderMockRecorder struct {
+	mock *MockContactFinder
+}
+
+// NewMockContactFinder creates a new mock instance.
+func NewMockContactFinder(ctrl *gomock.Controller) *MockContactFinder {
+	mock := &MockContactFinder{ctrl: ctrl}
+	mock.recorder = &MockContactFinderMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockContactFinder) EXPECT() *MockContactFinderMockRecorder {
+	return m.recorder
+}
+
+// Find mocks base method.
+func (m *MockContactFinder) Find(ctx context.Context, tenantID uuid.UUID, hashes []string) ([]port.RecordRef, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Find", ctx, tenantID, hashes)
+	ret0, _ := ret[0].([]port.RecordRef)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Find indicates an expected call of Find.
+func (mr *MockContactFinderMockRecorder) Find(ctx, tenantID, hashes any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockContactFinder)(nil).Find), ctx, tenantID, hashes)
+}
+
+// KeyVersions mocks base method.
+func (m *MockContactFinder) KeyVersions(ctx context.Context, tenantID uuid.UUID) ([]int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "KeyVersions", ctx, tenantID)
+	ret0, _ := ret[0].([]int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// KeyVersions indicates an expected call of KeyVersions.
+func (mr *MockContactFinderMockRecorder) KeyVersions(ctx, tenantID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "KeyVersions", reflect.TypeOf((*MockContactFinder)(nil).KeyVersions), ctx, tenantID)
 }
 
 // MockRestoreEpoch is a mock of RestoreEpoch interface.

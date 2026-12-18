@@ -38,6 +38,20 @@ type ContactLookup interface {
 	Replace(ctx context.Context, tenantID uuid.UUID, kind string, recordID uuid.UUID, hashes []string) error
 }
 
+// RecordRef names a client or a vendor.
+type RecordRef struct {
+	Kind string
+	ID   uuid.UUID
+}
+
+// ContactFinder reads the contact hashes to find the records that name a person (LLD §2.3 items 3 and 4).
+type ContactFinder interface {
+	// KeyVersions are the key versions of the tenant's held hashes, lowest first.
+	KeyVersions(ctx context.Context, tenantID uuid.UUID) ([]int, error)
+	// Find gives each client and vendor that holds any of hashes once, clients first, each kind in id order.
+	Find(ctx context.Context, tenantID uuid.UUID, hashes []string) ([]RecordRef, error)
+}
+
 // RestoreEpoch reads the restore epoch of service_state (LLD §2.5).
 type RestoreEpoch interface {
 	Current(ctx context.Context) (int64, error)

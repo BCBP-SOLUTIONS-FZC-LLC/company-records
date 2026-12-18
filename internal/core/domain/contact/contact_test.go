@@ -37,6 +37,53 @@ func TestNormalizeEmailTrimsAndLowerCases(t *testing.T) {
 	assert.Equal(t, "ann.lee@acme.example", NormalizeEmail("  Ann.Lee@ACME.example "))
 }
 
+func TestWithoutDropsEveryContactOfTheAddressAndKeepsTheOthersInOrder(t *testing.T) {
+	ann := Contact{Name: "Ann", Email: "Ann@X.org"}
+	bob := Contact{Name: "Bob", Email: "bob@x.org"}
+	annAgain := Contact{Name: "Ann (billing)", Email: " ann@x.org "}
+	cases := []struct {
+		name        string
+		list        []Contact
+		email       string
+		want        []Contact
+		wantRemoved bool
+	}{
+		{"one match", []Contact{bob, ann}, "ann@x.org", []Contact{bob}, true},
+		{"every match", []Contact{ann, bob, annAgain}, "ANN@x.org", []Contact{bob}, true},
+		{"the address is compared after trimming and lower-casing", []Contact{ann}, "  aNN@X.org", []Contact{}, true},
+		{"no match", []Contact{ann, bob}, "cy@x.org", []Contact{ann, bob}, false},
+		{"no contacts", nil, "ann@x.org", []Contact{}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, removed := Without(tc.list, tc.email)
+
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.wantRemoved, removed)
+		})
+	}
+}
+
+func TestWithoutLeavesTheListItWasGivenAlone(t *testing.T) {
+	list := []Contact{{Name: "Ann", Email: "ann@x.org"}, {Name: "Bob", Email: "bob@x.org"}}
+
+	_, _ = Without(list, "ann@x.org")
+
+	assert.Equal(t, []Contact{{Name: "Ann", Email: "ann@x.org"}, {Name: "Bob", Email: "bob@x.org"}}, list)
+}
+
+func TestFindGivesTheFirstContactOfTheAddress(t *testing.T) {
+	first := Contact{Name: "Ann", Email: "ann@x.org"}
+	list := []Contact{{Name: "Bob", Email: "bob@x.org"}, first, {Name: "Ann 2", Email: "ANN@x.org"}}
+
+	got, ok := Find(list, " Ann@X.org")
+	assert.True(t, ok)
+	assert.Equal(t, first, got)
+
+	_, ok = Find(list, "cy@x.org")
+	assert.False(t, ok)
+}
+
 func TestEmailsAreNormalisedInContactOrder(t *testing.T) {
 	list := []Contact{{Name: "B", Email: " B@X.org"}, {Name: "A", Email: "a@x.org"}}
 

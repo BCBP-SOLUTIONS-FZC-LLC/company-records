@@ -11,6 +11,34 @@ import (
 	"github.com/google/uuid"
 )
 
+const contactKeyVersions = `-- name: ContactKeyVersions :many
+SELECT DISTINCT substring(email_hmac FROM '^v([0-9]+):')::int AS key_version
+FROM contact_lookup
+WHERE tenant_id = $1
+ORDER BY key_version
+`
+
+// The table's check makes every hash start with v and its key version.
+func (q *Queries) ContactKeyVersions(ctx context.Context, tenantID uuid.UUID) ([]int32, error) {
+	rows, err := q.db.Query(ctx, contactKeyVersions, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int32{}
+	for rows.Next() {
+		var key_version int32
+		if err := rows.Scan(&key_version); err != nil {
+			return nil, err
+		}
+		items = append(items, key_version)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteContactLookup = `-- name: DeleteContactLookup :exec
 
 DELETE FROM contact_lookup
@@ -28,6 +56,44 @@ type DeleteContactLookupParams struct {
 func (q *Queries) DeleteContactLookup(ctx context.Context, arg DeleteContactLookupParams) error {
 	_, err := q.db.Exec(ctx, deleteContactLookup, arg.TenantID, arg.RecordKind, arg.RecordID)
 	return err
+}
+
+const findContactRecords = `-- name: FindContactRecords :many
+SELECT DISTINCT record_kind, COALESCE(client_id, vendor_id)::uuid AS record_id
+FROM contact_lookup
+WHERE tenant_id = $1 AND email_hmac = ANY($2::text[])
+ORDER BY record_kind, record_id
+`
+
+type FindContactRecordsParams struct {
+	TenantID uuid.UUID `db:"tenant_id"`
+	Hashes   []string  `db:"hashes"`
+}
+
+type FindContactRecordsRow struct {
+	RecordKind string    `db:"record_kind"`
+	RecordID   uuid.UUID `db:"record_id"`
+}
+
+// The records that hold any of the hashes, clients before vendors, each kind in id order.
+func (q *Queries) FindContactRecords(ctx context.Context, arg FindContactRecordsParams) ([]FindContactRecordsRow, error) {
+	rows, err := q.db.Query(ctx, findContactRecords, arg.TenantID, arg.Hashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindContactRecordsRow{}
+	for rows.Next() {
+		var i FindContactRecordsRow
+		if err := rows.Scan(&i.RecordKind, &i.RecordID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertContactLookup = `-- name: InsertContactLookup :exec
