@@ -118,8 +118,8 @@ serviceAccounts:
 
 # Scheduled workloads of LLD §7.1, each running `jobs <name>`. Schedules are UTC. intervalSeconds is pushed as
 # job_interval_seconds and sets startingDeadlineSeconds; staleAfterSeconds is pushed as job_stale_after_seconds.
-# suspend true renders the CronJob without running it. contact_rehash is suspended because cmd/jobs does not build its
-# command yet; its credentials, egress and schedule are in place, so unsuspending it is the only step once it ships.
+# suspend true renders the CronJob without running it. openbao true mounts the CA of OpenBao and sets OPENBAO_CA_FILE for
+# a job that reaches the key service; the OpenBao address, role and transit settings come from the values above.
 cronjobs:
   idempotency_prune:
     credential: jobDatabase
@@ -138,13 +138,15 @@ cronjobs:
   contact_rehash:
     credential: jobDatabase
     schedule: "0 4 * * *"
-    suspend: true
+    suspend: false
+    openbao: true
     activeDeadlineSeconds: 14400
     staleAfterSeconds: 93600
     intervalSeconds: 86400
 
 # The restore repair Job of the restore runbook (LLD §9.1 steps 4 and 5): a one-off Job, not a CronJob. Off by default,
-# and cmd/jobs does not build its command yet. Render it with --set restoreRepair.enabled=true once it ships.
+# and cmd/jobs does not build its command yet: it waits for the reads of Audit Log and of the Tender Service's destruction
+# register (LLD Appendix B, B7 and B10). Render it with --set restoreRepair.enabled=true once it ships.
 restoreRepair:
   enabled: false
   activeDeadlineSeconds: 86400

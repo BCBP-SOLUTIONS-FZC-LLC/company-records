@@ -1,7 +1,8 @@
 {{/*
 Pod template of one CronJob (LLD §7.1): `jobs <name>` with the credential of its pool only. cmd/jobs requires both
 URL variables of the job and relay pools to be set, so each is set and only the credential the job uses is mounted; the
-other path is never read. Takes (dict "root" $ "name" <job> "cj" <values>).
+other path is never read. A job with openbao true also mounts the CA of OpenBao. Takes (dict "root" $ "name" <job> "cj"
+<values>).
 */}}
 {{- define "cr.jobPodTemplate" -}}
 {{- $root := .root -}}
@@ -9,6 +10,11 @@ other path is never read. Takes (dict "root" $ "name" <job> "cj" <values>).
 {{- $cj := .cj -}}
 {{- $mounted := list (include "cr.file" (dict "root" $root "name" $cj.credential) | fromYaml) -}}
 {{- $set := list (include "cr.file" (dict "root" $root "name" "jobDatabase") | fromYaml) (include "cr.file" (dict "root" $root "name" "relayDatabase") | fromYaml) -}}
+{{- if $cj.openbao -}}
+{{- $ca := include "cr.file" (dict "root" $root "name" "openbaoCa") | fromYaml -}}
+{{- $mounted = append $mounted $ca -}}
+{{- $set = append $set $ca -}}
+{{- end -}}
 metadata:
   labels:
     {{- include "cr.commonLabels" $root | nindent 4 }}
