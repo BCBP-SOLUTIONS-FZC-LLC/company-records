@@ -144,6 +144,35 @@ func (s *Store) List(ctx context.Context, tenantID uuid.UUID, q vendor.ListQuery
 	return out, nil
 }
 
+var _ port.VendorPager = (*Store)(nil)
+
+func (s *Store) ListAfter(ctx context.Context, tenantID uuid.UUID, after *uuid.UUID, limit int) ([]vendor.Vendor, error) {
+	p := sqlcgen.ListVendorsAfterParams{TenantID: tenantID, AfterID: postgres.UUIDOf(after), RowLimit: int32(limit)} //nolint:gosec // the limit is a page size
+	var rows []sqlcgen.Vendor
+	err := postgres.Exec(ctx, s.pool, func(db postgres.DBTX) (err error) {
+		rows, err = sqlcgen.New(db).ListVendorsAfter(ctx, p)
+		return err
+	})
+	if err != nil {
+		return nil, failed("list vendors after", err)
+	}
+	out := make([]vendor.Vendor, len(rows))
+	for i, r := range rows {
+		out[i], err = of(sqlcgen.GetVendorRow{
+			ID: r.ID, TenantID: r.TenantID, Name: r.Name, ErpReference: r.ErpReference, ClientApprovals: r.ClientApprovals,
+			PrequalifiedUntil: r.PrequalifiedUntil, PrequalificationDocumentIds: r.PrequalificationDocumentIds, ArchivedAt: r.ArchivedAt,
+			Protected: r.Protected, RecordVersion: r.RecordVersion, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Trades: noTrades,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// noTrades is the trades column of a vendor read without them.
+var noTrades = json.RawMessage("[]")
+
 func (s *Store) MissingClients(ctx context.Context, tenantID uuid.UUID, want []uuid.UUID) ([]uuid.UUID, error) {
 	var found []uuid.UUID
 	err := postgres.Exec(ctx, s.pool, func(db postgres.DBTX) (err error) {

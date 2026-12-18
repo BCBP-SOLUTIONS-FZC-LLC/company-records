@@ -305,3 +305,55 @@ func TestTheListFiltersPagesAndNamesTradesWithoutAQueryPerVendor(t *testing.T) {
 	assert.Equal(t, refs(civil, plant), alpha.Trades, "the trades come by name with their retired flag")
 	assert.True(t, slices.IsSortedFunc(alpha.Trades, func(a, b vendor.TradeRef) int { return bytes.Compare([]byte(a.Name), []byte(b.Name)) }))
 }
+
+func TestTheRecordsReadOfVendorsIsInIdOrderArchivedIncludedWithoutTradesAndPagesByKeyset(t *testing.T) {
+	f := newVendorStoreFixture(t)
+	civil := f.trade(t, f.tenant, "Civil", false)
+	var ids []uuid.UUID
+	for _, v := range []vendor.Vendor{
+		{Name: "One", Trades: refs(civil), ClientApprovals: map[string]string{"c": "approved"}},
+		{Name: "Two", ArchivedAt: &vendorStamp, PrequalifiedUntil: text("2031-02-03")}, {Name: "Three"}, {Name: "Four"},
+	} {
+		ids = append(ids, f.add(t, v).ID)
+	}
+	f.add(t, vendor.Vendor{TenantID: newID(), Name: "Elsewhere"})
+	want := sortedIDs(ids...)
+	read := func(tenant uuid.UUID, after *uuid.UUID, limit int) (out []vendor.Vendor) {
+		out, err := f.store.ListAfter(tenant2ctx(tenant), tenant, after, limit)
+		require.NoError(t, err)
+		return out
+	}
+	idsOfVendors := func(vs []vendor.Vendor) (out []uuid.UUID) {
+		for _, v := range vs {
+			out = append(out, v.ID)
+		}
+		return out
+	}
+
+	assert.Equal(t, want[:3], idsOfVendors(read(f.tenant, nil, 3)))
+	assert.Equal(t, want[2:], idsOfVendors(read(f.tenant, &want[1], 10)))
+	assert.Empty(t, read(f.tenant, &want[3], 10))
+	assert.Empty(t, read(newID(), nil, 10), "another tenant reads none")
+	for _, v := range read(f.tenant, nil, 10) {
+		assert.Empty(t, v.Trades, "a vendor of the records read has no trades")
+		switch v.Name {
+		case "One":
+			assert.Equal(t, map[string]string{"c": "approved"}, v.ClientApprovals)
+		case "Two":
+			require.NotNil(t, v.ArchivedAt, "an archived vendor is read")
+			assert.Equal(t, "2031-02-03", *v.PrequalifiedUntil)
+		}
+	}
+}
+
+func TestTheRecordsReadOfVendorsFailsWhenTheDatabaseCannotBeReached(t *testing.T) {
+	f := newVendorStoreFixture(t)
+	gone, cancel := context.WithCancel(tenant2ctx(f.tenant))
+	cancel()
+
+	_, err := f.store.ListAfter(gone, f.tenant, nil, 10)
+
+	require.Error(t, err)
+	_, coded := errcode.As(err)
+	assert.False(t, coded)
+}

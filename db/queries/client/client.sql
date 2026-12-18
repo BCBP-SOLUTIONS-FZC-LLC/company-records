@@ -48,3 +48,11 @@ WHERE tenant_id = sqlc.arg(tenant_id)
        OR (lower(name) COLLATE "C", id) > (sqlc.narg(after_name)::text COLLATE "C", sqlc.narg(after_id)::uuid))
 ORDER BY lower(name) COLLATE "C", id
 LIMIT sqlc.arg(row_limit);
+
+-- name: ListClientsAfter :many
+-- Id order, archived clients included: the records read of the Tender Service pages through every client.
+SELECT id, tenant_id, name, kind, sector, region, portal_url, packaging_rules, archived_at, protected, record_version, created_at, updated_at
+FROM client
+WHERE tenant_id = sqlc.arg(tenant_id) AND (sqlc.narg(after_id)::uuid IS NULL OR id > sqlc.narg(after_id)::uuid)
+ORDER BY id
+LIMIT sqlc.arg(row_limit);

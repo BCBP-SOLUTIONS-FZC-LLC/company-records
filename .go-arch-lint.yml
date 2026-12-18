@@ -77,6 +77,10 @@ components:
     in:
       - internal/adapter/outbound/postgres/state
       - internal/adapter/outbound/postgres/state/sqlcgen
+  pg_tenant:
+    in:
+      - internal/adapter/outbound/postgres/tenant
+      - internal/adapter/outbound/postgres/tenant/sqlcgen
   mocks:
     in: internal/core/port/mocks
   migrations:
@@ -187,6 +191,12 @@ deps:
     mayDependOn:
       - pg
       - pg_state
+      - port
+  pg_tenant:
+    anyVendorDeps: true
+    mayDependOn:
+      - pg
+      - pg_tenant
       - port
   mocks:
     anyVendorDeps: true

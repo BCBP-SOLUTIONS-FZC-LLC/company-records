@@ -179,6 +179,55 @@ func (q *Queries) ListClients(ctx context.Context, arg ListClientsParams) ([]Lis
 	return items, nil
 }
 
+const listClientsAfter = `-- name: ListClientsAfter :many
+SELECT id, tenant_id, name, kind, sector, region, portal_url, packaging_rules, archived_at, protected, record_version, created_at, updated_at
+FROM client
+WHERE tenant_id = $1 AND ($2::uuid IS NULL OR id > $2::uuid)
+ORDER BY id
+LIMIT $3
+`
+
+type ListClientsAfterParams struct {
+	TenantID uuid.UUID   `db:"tenant_id"`
+	AfterID  pgtype.UUID `db:"after_id"`
+	RowLimit int32       `db:"row_limit"`
+}
+
+// Id order, archived clients included: the records read of the Tender Service pages through every client.
+func (q *Queries) ListClientsAfter(ctx context.Context, arg ListClientsAfterParams) ([]Client, error) {
+	rows, err := q.db.Query(ctx, listClientsAfter, arg.TenantID, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Client{}
+	for rows.Next() {
+		var i Client
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Name,
+			&i.Kind,
+			&i.Sector,
+			&i.Region,
+			&i.PortalUrl,
+			&i.PackagingRules,
+			&i.ArchivedAt,
+			&i.Protected,
+			&i.RecordVersion,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockClient = `-- name: LockClient :one
 SELECT id, tenant_id, name, kind, sector, region, portal_url, packaging_rules, archived_at, protected, record_version, created_at, updated_at
 FROM client

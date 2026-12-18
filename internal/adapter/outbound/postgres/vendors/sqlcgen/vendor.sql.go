@@ -275,6 +275,56 @@ func (q *Queries) ListVendors(ctx context.Context, arg ListVendorsParams) ([]Lis
 	return items, nil
 }
 
+const listVendorsAfter = `-- name: ListVendorsAfter :many
+SELECT id, tenant_id, name, erp_reference, client_approvals, prequalified_until, prequalification_document_ids,
+       archived_at, protected, record_version, created_at, updated_at
+FROM vendor
+WHERE tenant_id = $1 AND ($2::uuid IS NULL OR id > $2::uuid)
+ORDER BY id
+LIMIT $3
+`
+
+type ListVendorsAfterParams struct {
+	TenantID uuid.UUID   `db:"tenant_id"`
+	AfterID  pgtype.UUID `db:"after_id"`
+	RowLimit int32       `db:"row_limit"`
+}
+
+// Id order, archived vendors included and without trades: the records read of the Tender Service pages through every
+// vendor.
+func (q *Queries) ListVendorsAfter(ctx context.Context, arg ListVendorsAfterParams) ([]Vendor, error) {
+	rows, err := q.db.Query(ctx, listVendorsAfter, arg.TenantID, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Vendor{}
+	for rows.Next() {
+		var i Vendor
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Name,
+			&i.ErpReference,
+			&i.ClientApprovals,
+			&i.PrequalifiedUntil,
+			&i.PrequalificationDocumentIds,
+			&i.ArchivedAt,
+			&i.Protected,
+			&i.RecordVersion,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockVendor = `-- name: LockVendor :one
 SELECT v.id, v.tenant_id, v.name, v.erp_reference, v.client_approvals, v.prequalified_until, v.prequalification_document_ids,
        v.archived_at, v.protected, v.record_version, v.created_at, v.updated_at,

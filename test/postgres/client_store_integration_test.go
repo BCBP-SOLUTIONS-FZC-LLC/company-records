@@ -3,8 +3,10 @@
 package postgres_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -293,4 +295,63 @@ func TestTheListFiltersByPrefixKindAndArchiveWithinTheTenant(t *testing.T) {
 	assert.NotContains(t, names(list(t, f, f.tenant, client.ListQuery{IncludeArchived: true, Limit: 10})), "Elsewhere")
 	assert.Empty(t, list(t, f, newID(), client.ListQuery{Limit: 10}), "another tenant lists none")
 	assert.Empty(t, list(t, f, f.tenant, client.ListQuery{Prefix: `\`, Limit: 10}), "a backslash is literal too")
+}
+
+// sortedIDs are ids in byte order, the order of the records read.
+func sortedIDs(ids ...uuid.UUID) []uuid.UUID {
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	return ids
+}
+
+func TestTheRecordsReadOfClientsIsInIdOrderArchivedIncludedAndPagesByKeyset(t *testing.T) {
+	f := newClientFixture(t)
+	archived := time.Date(2030, 2, 3, 4, 5, 6, 0, time.UTC)
+	var ids []uuid.UUID
+	for _, c := range []client.Client{{Name: "One"}, {Name: "Two", ArchivedAt: &archived}, {Name: "Three"}, {Name: "Four"}} {
+		ids = append(ids, f.add(t, c).ID)
+	}
+	f.add(t, client.Client{Name: "Elsewhere", TenantID: newID()})
+	want := sortedIDs(ids...)
+	read := func(after *uuid.UUID, limit int) []client.Client {
+		got, err := f.store.ListAfter(tenant2ctx(f.tenant), f.tenant, after, limit)
+		require.NoError(t, err)
+		return got
+	}
+	idsOfClients := func(cs []client.Client) (out []uuid.UUID) {
+		for _, c := range cs {
+			out = append(out, c.ID)
+		}
+		return out
+	}
+
+	assert.Equal(t, want[:3], idsOfClients(read(nil, 3)), "the first rows of the tenant, and none of another")
+	assert.Equal(t, want[2:], idsOfClients(read(&want[1], 10)), "the rows after an id")
+	assert.Empty(t, read(&want[3], 10))
+	assert.Empty(t, f.must(t, newID()), "another tenant reads none")
+	var withArchive client.Client
+	for _, c := range read(nil, 10) {
+		if c.Name == "Two" {
+			withArchive = c
+		}
+	}
+	require.NotNil(t, withArchive.ArchivedAt, "an archived client is read, with its archive time")
+}
+
+func (f clientFixture) must(t *testing.T, tenant uuid.UUID) []client.Client {
+	t.Helper()
+	got, err := f.store.ListAfter(tenant2ctx(tenant), tenant, nil, 10)
+	require.NoError(t, err)
+	return got
+}
+
+func TestTheRecordsReadOfClientsFailsWhenTheDatabaseCannotBeReached(t *testing.T) {
+	f := newClientFixture(t)
+	gone, cancel := context.WithCancel(tenant2ctx(f.tenant))
+	cancel()
+
+	_, err := f.store.ListAfter(gone, f.tenant, nil, 10)
+
+	require.Error(t, err)
+	_, coded := errcode.As(err)
+	assert.False(t, coded)
 }

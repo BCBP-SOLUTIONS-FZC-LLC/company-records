@@ -115,6 +115,25 @@ func (s *Store) List(ctx context.Context, tenantID uuid.UUID, q client.ListQuery
 	return out, nil
 }
 
+var _ port.ClientPager = (*Store)(nil)
+
+func (s *Store) ListAfter(ctx context.Context, tenantID uuid.UUID, after *uuid.UUID, limit int) ([]client.Client, error) {
+	p := sqlcgen.ListClientsAfterParams{TenantID: tenantID, AfterID: postgres.UUIDOf(after), RowLimit: int32(limit)} //nolint:gosec // the limit is a page size
+	var rows []sqlcgen.Client
+	err := postgres.Exec(ctx, s.pool, func(db postgres.DBTX) (err error) {
+		rows, err = sqlcgen.New(db).ListClientsAfter(ctx, p)
+		return err
+	})
+	if err != nil {
+		return nil, failed("list clients after", err)
+	}
+	out := make([]client.Client, len(rows))
+	for i, r := range rows {
+		out[i] = of(r)
+	}
+	return out, nil
+}
+
 // failed gives a database error its catalogue code where it has one.
 func failed(what string, err error) error {
 	var pe *pgconn.PgError

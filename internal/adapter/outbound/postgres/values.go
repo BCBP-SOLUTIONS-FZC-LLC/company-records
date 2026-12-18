@@ -35,6 +35,14 @@ func UUIDStrings(in []uuid.UUID) []string {
 	return out
 }
 
+// UUIDOf is an optional id as the driver takes it.
+func UUIDOf(id *uuid.UUID) pgtype.UUID {
+	if id == nil {
+		return pgtype.UUID{}
+	}
+	return pgtype.UUID{Bytes: *id, Valid: true}
+}
+
 // Stamp is an optional instant as the driver takes it.
 func Stamp(t *time.Time) pgtype.Timestamptz {
 	if t == nil {

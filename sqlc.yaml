@@ -82,6 +82,17 @@ sql:
         sql_package: pgx/v5
         emit_db_tags: true
         emit_empty_slices: true
+  - name: tenant
+    engine: postgresql
+    schema: db/migrations
+    queries: db/queries/tenant
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/adapter/outbound/postgres/tenant/sqlcgen
+        sql_package: pgx/v5
+        emit_db_tags: true
+        emit_empty_slices: true
   - name: state
     engine: postgresql
     schema: db/migrations

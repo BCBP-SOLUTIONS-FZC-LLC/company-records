@@ -169,6 +169,52 @@ func TestAReadThatTimesOutOutsideATransactionAnswersServiceUnavailable(t *testin
 	assert.Equal(t, errcode.ServiceUnavailable, codeOf(t, err), "LLD §7.3")
 }
 
+func TestASnapshotReadsOneRepeatableStateOfTheTenantAndRefusesWrites(t *testing.T) {
+	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
+	tenant := newID()
+	commitAs(t, "cr_app", tenant, func(tx pgx.Tx) {
+		exec(t, tx, `INSERT INTO trade (id, tenant_id, name) VALUES ($1, $2, 'First')`, newID(), tenant)
+	})
+	var level, readOnly, scoped string
+	var before, after int
+	var write error
+
+	err := tr.RunInSnapshot(context.Background(), tenant, func(ctx context.Context) error {
+		tx, ok := postgres.TxFrom(ctx)
+		require.True(t, ok)
+		require.NoError(t, tx.QueryRow(ctx, `SELECT current_setting('transaction_isolation'), current_setting('transaction_read_only'), current_setting('app.tenant_id')`).Scan(&level, &readOnly, &scoped))
+		require.NoError(t, tx.QueryRow(ctx, `SELECT count(*) FROM trade`).Scan(&before))
+		commitAs(t, "cr_app", tenant, func(other pgx.Tx) {
+			exec(t, other, `INSERT INTO trade (id, tenant_id, name) VALUES ($1, $2, 'Second')`, newID(), tenant)
+		})
+		require.NoError(t, tx.QueryRow(ctx, `SELECT count(*) FROM trade`).Scan(&after))
+		_, write = tx.Exec(ctx, `INSERT INTO trade (id, tenant_id, name) VALUES ($1, $2, 'Third')`, newID(), tenant)
+		return write
+	})
+
+	assert.Equal(t, "25006", sqlState(err), "a snapshot writes nothing")
+	assert.Equal(t, "repeatable read", level)
+	assert.Equal(t, "on", readOnly)
+	assert.Equal(t, tenant.String(), scoped)
+	assert.Equal(t, 1, before)
+	assert.Equal(t, 1, after, "a change committed during the read stays out of it")
+	assert.Equal(t, 2, count(t, begin(t, "cr_app", tenant), `SELECT count(*) FROM trade`), "the write that committed outside it is there")
+}
+
+func TestASnapshotThatFailsAnswersItsErrorAndATimeoutAnswersServiceUnavailable(t *testing.T) {
+	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
+
+	err := tr.RunInSnapshot(context.Background(), newID(), func(context.Context) error { return assert.AnError })
+	require.ErrorIs(t, err, assert.AnError)
+
+	err = tr.RunInSnapshot(context.Background(), newID(), func(ctx context.Context) error {
+		tx, _ := postgres.TxFrom(ctx)
+		_, err := tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'timeout' USING ERRCODE = '57014'; END $$`)
+		return err
+	})
+	assert.Equal(t, errcode.ServiceUnavailable, codeOf(t, err))
+}
+
 func TestExecUsesTheTransactionOfTheContextOrAPooledConnection(t *testing.T) {
 	pool := appPool(t)
 	tr := postgres.NewTransactor(pool, port.NopMetrics{})

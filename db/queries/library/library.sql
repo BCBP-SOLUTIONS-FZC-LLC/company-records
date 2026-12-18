@@ -73,6 +73,16 @@ WHERE tenant_id = sqlc.arg(tenant_id) AND item_id = sqlc.arg(item_id)
 ORDER BY version_no DESC
 LIMIT sqlc.arg(row_limit);
 
+-- name: ListLibraryVersionsAfter :many
+-- Version id order across the tenant's items, retired versions and retired items included: the records read of the
+-- Tender Service pages through every version.
+SELECT sqlc.embed(i), sqlc.embed(v)
+FROM library_item_version v
+JOIN library_item i ON i.tenant_id = v.tenant_id AND i.id = v.item_id
+WHERE v.tenant_id = sqlc.arg(tenant_id) AND (sqlc.narg(after_id)::uuid IS NULL OR v.id > sqlc.narg(after_id)::uuid)
+ORDER BY v.id
+LIMIT sqlc.arg(row_limit);
+
 -- name: ListLibraryExpiring :many
 -- An item is listed from the first day of its window: the window of a kind in long_kinds is long_days, and of every
 -- other kind short_days. A caller who reads every department sets all_departments.

@@ -203,6 +203,25 @@ func (s *Store) Expiring(ctx context.Context, tenantID uuid.UUID, q library.Expi
 	return out, nil
 }
 
+var _ port.LibraryVersionPager = (*Store)(nil)
+
+func (s *Store) VersionsAfter(ctx context.Context, tenantID uuid.UUID, after *uuid.UUID, limit int) ([]library.Entry, error) {
+	p := sqlcgen.ListLibraryVersionsAfterParams{TenantID: tenantID, AfterID: uuidOf(after), RowLimit: int32(limit)} //nolint:gosec // the limit is a page size
+	var rows []sqlcgen.ListLibraryVersionsAfterRow
+	err := postgres.Exec(ctx, s.pool, func(db postgres.DBTX) (err error) {
+		rows, err = sqlcgen.New(db).ListLibraryVersionsAfter(ctx, p)
+		return err
+	})
+	if err != nil {
+		return nil, failed("list library versions after", err)
+	}
+	out := make([]library.Entry, len(rows))
+	for i, r := range rows {
+		out[i] = entry(r.LibraryItem, r.LibraryItemVersion)
+	}
+	return out, nil
+}
+
 // failed gives a database error its catalogue code where it has one.
 func failed(what string, err error) error {
 	switch {

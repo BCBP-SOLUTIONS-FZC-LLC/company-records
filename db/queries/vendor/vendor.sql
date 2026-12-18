@@ -71,6 +71,16 @@ WHERE v.tenant_id = sqlc.arg(tenant_id)
 ORDER BY lower(v.name) COLLATE "C", v.id
 LIMIT sqlc.arg(row_limit);
 
+-- name: ListVendorsAfter :many
+-- Id order, archived vendors included and without trades: the records read of the Tender Service pages through every
+-- vendor.
+SELECT id, tenant_id, name, erp_reference, client_approvals, prequalified_until, prequalification_document_ids,
+       archived_at, protected, record_version, created_at, updated_at
+FROM vendor
+WHERE tenant_id = sqlc.arg(tenant_id) AND (sqlc.narg(after_id)::uuid IS NULL OR id > sqlc.narg(after_id)::uuid)
+ORDER BY id
+LIMIT sqlc.arg(row_limit);
+
 -- name: FindClientIDs :many
 SELECT id FROM client
 WHERE tenant_id = sqlc.arg(tenant_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid[]);

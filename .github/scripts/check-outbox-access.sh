@@ -10,8 +10,8 @@
 # describes the mechanism does not trip the check. A literal that INSERTs INTO, UPDATEs, DELETEs FROM or
 # TRUNCATEs an outbox table is a violation.
 #
-# Scope: cmd/ and internal/ production Go files (the sqlcgen packages and the port mocks excluded) and
-# db/queries/. Migrations are not scanned: they may add this service's own indexes and row-level
+# Scope: cmd/ and internal/ production Go files (the sqlcgen packages and the port mocks excluded, and the one file
+# named in EXEMPT below) and db/queries/. Migrations are not scanned: they may add this service's own indexes and row-level
 # security policies on the library-owned tables, which is DDL and not a data write.
 set -euo pipefail
 
@@ -26,10 +26,14 @@ WRITE_RE = re.compile(
 BACKTICK_RE = re.compile(r'`([^`]*)`', re.DOTALL)
 violations = []
 
+# The tenant deletion store deletes one departed tenant's unpublished events and dead letters (LLD §2.7 item 3, §9.2).
+# The library has no purge of one tenant's rows, and a published event stays for PrunePublished. No other file is exempt.
+EXEMPT = {"internal/adapter/outbound/postgres/tenant/store.go"}
+
 for root in ("cmd", "internal"):
     for path in sorted(Path(root).rglob("*.go")):
         posix = path.as_posix()
-        if posix.endswith("_test.go") or "/sqlcgen/" in posix or "/mocks/" in posix:
+        if posix.endswith("_test.go") or "/sqlcgen/" in posix or "/mocks/" in posix or posix in EXEMPT:
             continue
         text = path.read_text(encoding="utf-8")
         for m in BACKTICK_RE.finditer(text):

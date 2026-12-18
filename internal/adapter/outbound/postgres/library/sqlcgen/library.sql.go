@@ -482,6 +482,73 @@ func (q *Queries) ListLibraryVersions(ctx context.Context, arg ListLibraryVersio
 	return items, nil
 }
 
+const listLibraryVersionsAfter = `-- name: ListLibraryVersionsAfter :many
+SELECT i.id, i.tenant_id, i.kind, i.owning_department_id, i.client_id, i.source_content_version_id, i.source_tender_id, i.current_version_no, i.retired, i.current_expires_on, i.created_at, i.updated_at, v.id, v.tenant_id, v.item_id, v.version_no, v.title, v.valid_until, v.review_by, v.document_version_ids, v.retired, v.recorded_by_subject_id, v.protected, v.created_at
+FROM library_item_version v
+JOIN library_item i ON i.tenant_id = v.tenant_id AND i.id = v.item_id
+WHERE v.tenant_id = $1 AND ($2::uuid IS NULL OR v.id > $2::uuid)
+ORDER BY v.id
+LIMIT $3
+`
+
+type ListLibraryVersionsAfterParams struct {
+	TenantID uuid.UUID   `db:"tenant_id"`
+	AfterID  pgtype.UUID `db:"after_id"`
+	RowLimit int32       `db:"row_limit"`
+}
+
+type ListLibraryVersionsAfterRow struct {
+	LibraryItem        LibraryItem        `db:"library_item"`
+	LibraryItemVersion LibraryItemVersion `db:"library_item_version"`
+}
+
+// Version id order across the tenant's items, retired versions and retired items included: the records read of the
+// Tender Service pages through every version.
+func (q *Queries) ListLibraryVersionsAfter(ctx context.Context, arg ListLibraryVersionsAfterParams) ([]ListLibraryVersionsAfterRow, error) {
+	rows, err := q.db.Query(ctx, listLibraryVersionsAfter, arg.TenantID, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLibraryVersionsAfterRow{}
+	for rows.Next() {
+		var i ListLibraryVersionsAfterRow
+		if err := rows.Scan(
+			&i.LibraryItem.ID,
+			&i.LibraryItem.TenantID,
+			&i.LibraryItem.Kind,
+			&i.LibraryItem.OwningDepartmentID,
+			&i.LibraryItem.ClientID,
+			&i.LibraryItem.SourceContentVersionID,
+			&i.LibraryItem.SourceTenderID,
+			&i.LibraryItem.CurrentVersionNo,
+			&i.LibraryItem.Retired,
+			&i.LibraryItem.CurrentExpiresOn,
+			&i.LibraryItem.CreatedAt,
+			&i.LibraryItem.UpdatedAt,
+			&i.LibraryItemVersion.ID,
+			&i.LibraryItemVersion.TenantID,
+			&i.LibraryItemVersion.ItemID,
+			&i.LibraryItemVersion.VersionNo,
+			&i.LibraryItemVersion.Title,
+			&i.LibraryItemVersion.ValidUntil,
+			&i.LibraryItemVersion.ReviewBy,
+			&i.LibraryItemVersion.DocumentVersionIds,
+			&i.LibraryItemVersion.Retired,
+			&i.LibraryItemVersion.RecordedBySubjectID,
+			&i.LibraryItemVersion.Protected,
+			&i.LibraryItemVersion.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockLibraryItem = `-- name: LockLibraryItem :one
 SELECT id, tenant_id, kind, owning_department_id, client_id, source_content_version_id, source_tender_id,
        current_version_no, retired, current_expires_on, created_at, updated_at

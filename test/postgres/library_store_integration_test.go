@@ -538,3 +538,51 @@ func TestTheExpiryListHoldsItemsFromTheFirstDayOfTheirKindsWindowSoonestFirst(t 
 	between := read(library.ExpiryQuery{Limit: 50, After: &library.ExpiryPosition{ExpiresOn: "2030-08-04", ItemID: sameDay[0].Item.ID}})
 	assert.Equal(t, []uuid.UUID{sameDay[1].Item.ID}, idsOf(between), "two items of one date follow in id order")
 }
+
+func TestTheRecordsReadOfVersionsIsInVersionIdOrderRetiredAndEveryVersionIncludedAndPagesByKeyset(t *testing.T) {
+	f := newLibraryStoreFixture(t)
+	first := f.add(t, f.tenant, spec{title: "first"})
+	second := f.next(t, first, func(v *library.Version) { v.Title = "second" })
+	retired := f.next(t, second, func(v *library.Version) { v.Retired = true })
+	other := f.add(t, f.tenant, spec{kind: library.KindApprovedAnswer, title: "other"})
+	f.add(t, newID(), spec{title: "elsewhere"})
+	want := sortedIDs(first.Version.ID, second.Version.ID, retired.Version.ID, other.Version.ID)
+	read := func(tenant uuid.UUID, after *uuid.UUID, limit int) []library.Entry {
+		got, err := f.store.VersionsAfter(tenant2ctx(tenant), tenant, after, limit)
+		require.NoError(t, err)
+		return got
+	}
+	versionIDs := func(es []library.Entry) (out []uuid.UUID) {
+		for _, e := range es {
+			out = append(out, e.Version.ID)
+		}
+		return out
+	}
+
+	assert.Equal(t, want[:3], versionIDs(read(f.tenant, nil, 3)))
+	assert.Equal(t, want[2:], versionIDs(read(f.tenant, &want[1], 10)))
+	assert.Empty(t, read(f.tenant, &want[3], 10))
+	assert.Empty(t, read(newID(), nil, 10), "another tenant reads none")
+	for _, e := range read(f.tenant, nil, 10) {
+		assert.Equal(t, e.Version.ItemID, e.Item.ID, "each version comes with its own item")
+		switch e.Version.ID {
+		case retired.Version.ID:
+			assert.True(t, e.Version.Retired)
+			assert.True(t, e.Item.Retired, "the item as it stands now")
+		case other.Version.ID:
+			assert.Equal(t, library.KindApprovedAnswer, e.Item.Kind)
+		}
+	}
+}
+
+func TestTheRecordsReadOfVersionsFailsWhenTheDatabaseCannotBeReached(t *testing.T) {
+	f := newLibraryStoreFixture(t)
+	gone, cancel := context.WithCancel(tenant2ctx(f.tenant))
+	cancel()
+
+	_, err := f.store.VersionsAfter(gone, f.tenant, nil, 10)
+
+	require.Error(t, err)
+	_, coded := errcode.As(err)
+	assert.False(t, coded)
+}

@@ -83,8 +83,19 @@ func (t *Transactor) RunAsDeletion(ctx context.Context, tenantID uuid.UUID, fn f
 	return t.run(WithTenant(ctx, tenantID), fn, true)
 }
 
+var _ port.Snapshotter = (*Transactor)(nil)
+
+// RunInSnapshot runs fn in one read-only repeatable-read transaction of the tenant.
+func (t *Transactor) RunInSnapshot(ctx context.Context, tenantID uuid.UUID, fn func(ctx context.Context) error) error {
+	return t.runWith(WithTenant(ctx, tenantID), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn, false)
+}
+
 func (t *Transactor) run(ctx context.Context, fn func(ctx context.Context) error, deletion bool) error {
-	err := pgcommon.RunInTxWithRetryOpts(ctx, t.pool, pgx.TxOptions{}, retry, func(ctx context.Context, tx pgx.Tx) error {
+	return t.runWith(ctx, pgx.TxOptions{}, fn, deletion)
+}
+
+func (t *Transactor) runWith(ctx context.Context, opts pgx.TxOptions, fn func(ctx context.Context) error, deletion bool) error {
+	err := pgcommon.RunInTxWithRetryOpts(ctx, t.pool, opts, retry, func(ctx context.Context, tx pgx.Tx) error {
 		if deletion {
 			if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+RoleDeletion); err != nil {
 				return fmt.Errorf("take the deletion role: %w", err)
