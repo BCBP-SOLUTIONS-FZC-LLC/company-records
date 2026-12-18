@@ -102,10 +102,11 @@ The oldest undelivered audit entry is older than 15 minutes.
 
 ## Contact rehash
 
-A tenant has held contact hashes under an earlier key version for 48 hours. The `jobs` binary has no `contact-rehash` command yet, so the chart renders the CronJob suspended and this alert cannot fire until the command is built and the CronJob is resumed.
+A tenant has held contact hashes under an earlier key version for 48 hours. The CronJob runs daily at 04:00 UTC and pushes `contact_hash_stale_tenants`, the tenants still behind after the run.
 
 1. Run the CronJob by hand: `kubectl create job --from=cronjob/company-records-contact-rehash rehash-manual`.
-2. Read its log. A tenant whose key could not be read is reported by the run; check it with the [`key-store`](#key-store) steps.
+2. Read its log. The run goes on after a tenant whose key could not be read, ends as failed, and names each such tenant; check it with the [`key-store`](#key-store) steps.
+3. A tenant counted as behind without a failure had a record that kept changing through three passes. The next run takes it again.
 
 ## Job stale
 
@@ -114,7 +115,7 @@ A CronJob has not succeeded within its stale-after time, has never succeeded, or
 1. List the CronJob's runs: `kubectl get jobs -n tender-app -l app.kubernetes.io/instance=company-records`.
 2. Read the last run's log. A job exits non-zero on failure and pushes its last success only when it finishes every item.
 3. Check the Pushgateway is reachable from the pod (`pushgateway.url`).
-4. A suspended CronJob does not run. The contact re-hash CronJob is suspended by design until its command is built.
+4. A suspended CronJob does not run. The restore runbook suspends the CronJobs, so resume them after a restore.
 
 ## Pod restarting
 

@@ -8,7 +8,7 @@ The skeleton is built: configuration, the schema and its roles, the idempotency 
 
 Every operation of `api/openapi.yaml` is built: the client register, the trade list, the vendor register, the content library with its expiry work list, the two contact privacy routes and the four mesh operations of the Tender Service (promotion of an approved answer, client match, records read and tenant deletion). `NotBuilt` in [internal/adapter/inbound/http/routes.go](internal/adapter/inbound/http/routes.go) is empty. An operation added to the spec answers `404 ROUTE_NOT_FOUND` until its route is registered, and the parity test fails until it is routed or listed there. The Hurl suite and Schemathesis read the list, so a route comes under test without another edit.
 
-Two workloads of the LLD have no command yet. The `jobs` binary runs `idempotency-prune` and `outbox-prune`; it has no `contact-rehash` or `restore-repair` command. The chart renders the contact re-hash CronJob suspended (`cronjobs.contact_rehash.suspend: true`) and renders the restore repair Job only when `restoreRepair.enabled` is true, which it is not by default. Enable them in a release that builds the commands.
+The `jobs` binary runs `idempotency-prune`, `outbox-prune` and `contact-rehash`. The restore repair of the LLD has no command: it waits for a read of Audit Log's tenant entries and of the Tender Service's destruction register (LLD Appendix B, B7 and B10). The chart renders its Job only when `restoreRepair.enabled` is true, which it is not by default, and the restore runbook does its steps 4 and 5 by hand.
 
 ## Quick start
 
@@ -30,7 +30,7 @@ The platform libraries are private modules of the organisation. Set `GOPRIVATE=g
 | Binary | Command | Role |
 | :--- | :--- | :--- |
 | `cmd/server` | `server` | The API on `HTTP_PORT` and the metrics on `METRICS_PORT`. The same process runs the outbox relay and the audit delivery, each on its own pool |
-| `cmd/jobs` | `jobs <name>` | One run of a CronJob: `idempotency-prune` or `outbox-prune`. It exits `2` for an unknown name |
+| `cmd/jobs` | `jobs <name>` | One run of a CronJob: `idempotency-prune`, `outbox-prune` or `contact-rehash`. It exits `2` for an unknown name |
 | `cmd/migrate` | `migrate` | The platform-events, platform-audit and service migrations, over a direct database connection |
 
 ## Project layout

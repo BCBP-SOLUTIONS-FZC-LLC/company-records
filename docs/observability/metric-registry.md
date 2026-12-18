@@ -58,4 +58,4 @@ The service defines none.
 | `..._job_stale_after_seconds` | gauge | - | - | The CronJob's staleness threshold | yes |
 | `..._job_items_total` | counter | `result` | The per-item results of a run | Items a CronJob run handled, by result | yes |
 
-The job series are pushed to the Pushgateway under the job name `company-records-jobs`, grouped by `cronjob`. The contact re-hash job is not built, so `..._contact_hash_stale_tenants` stays at zero until it is.
+The job series are pushed to the Pushgateway under the job name `company-records-jobs`, grouped by `cronjob`. The contact re-hash job pushes `..._contact_hash_stale_tenants` after a run that reached its end, and its `..._job_items_total` results are `rehashed` (records) and `current`, `closed` and `behind` (tenants).
