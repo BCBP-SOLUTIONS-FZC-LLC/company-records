@@ -4,7 +4,7 @@
 
 `company-records` is the Go service that holds a tenant's clients, vendors and company content library: versioned library items, contact privacy and the expiry work list. It announces every change on `companyrecords.events` through the platform-events outbox, writes its own audit trail through platform-audit, and answers the Tender Service's mesh-only calls. Its design is the Company Records Service LLD in `docs/lld/company_records_service.md`.
 
-The skeleton is built (configuration, schema, idempotency, outbox relay, audit delivery, key service client, router and identity, three binaries). The client register, the trade list, the vendor register, the content library with its expiry work list and the two contact privacy routes are built. The promotion rule (`Promote` in `internal/core/service/library`) is built and its internal route is not. The other operations of `api/openapi.yaml` are in `NotBuilt` in `internal/adapter/inbound/http/routes.go` until their route is registered.
+The skeleton is built (configuration, schema, idempotency, outbox relay, audit delivery, key service client, router and identity, three binaries). The client register, the trade list, the vendor register, the content library with its expiry work list, the two contact privacy routes and the four mesh operations of the Tender Service (promotion, client match, records read, tenant deletion) are built. Every operation of `api/openapi.yaml` is routed and `NotBuilt` in `internal/adapter/inbound/http/routes.go` is empty. The tenant deletion's outbox deletes are the one hand-written write to the outbox tables, in `internal/adapter/outbound/postgres/tenant/store.go`, which `.github/scripts/check-outbox-access.sh` exempts.
 
 ## Getting Started
 
