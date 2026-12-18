@@ -27,7 +27,6 @@ import (
 	pgtrade "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/trade"
 	pgvendor "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/vendors"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/tender"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/transit"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/config"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/clients"
@@ -124,12 +123,12 @@ func build(ctx context.Context, cfg *config.Config, log port.Logger) (*lifecycle
 
 func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.Metrics, p pools, flush func()) (*lifecycle.Process, error) {
 	withM := peer.WithMetrics(m)
-	keys := transit.New(peer.New("openbao", cfg.Transit.Addr, nil, withM), transit.Config{
-		Mount: cfg.Transit.Mount, ErasureKeyTemplate: cfg.Transit.ErasureKeyTemplate, AuthRole: cfg.Transit.AuthRole,
-		TokenFile: string(cfg.Transit.TokenFile), Timeout: cfg.Transit.Timeout,
-		EpochKVMount: cfg.Transit.EpochKVMount, EpochKVPath: cfg.Transit.EpochKVPath,
-	}).WithMetrics(m)
-	if err := checkEpoch(ctx, keys.ReadEpoch, storedEpoch(p.app)); err != nil {
+	ks, err := newKeyService(cfg, log, m, withM)
+	if err != nil {
+		return nil, err
+	}
+	keys := ks.crypto
+	if err := checkEpoch(ctx, ks.epoch.ReadEpoch, storedEpoch(p.app)); err != nil {
 		return nil, err
 	}
 	if err := audittrail.CheckEnqueueAccess(ctx, p.app); err != nil {
@@ -191,7 +190,8 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 		DB:              p.app,
 		ShuttingDown:    proc.Draining,
 		Info: []httpadapter.Dependency{
-			{Name: "openbao", Ping: httpadapter.PingFunc(func(ctx context.Context) error { _, err := keys.ReadEpoch(ctx); return err })},
+			{Name: "openbao", Ping: httpadapter.PingFunc(func(ctx context.Context) error { _, err := ks.epoch.ReadEpoch(ctx); return err })},
+			{Name: "encryption", Ping: httpadapter.PingFunc(ks.probe)},
 			{Name: "catalog", Ping: httpadapter.PingFunc(peerProbe(catalogPeer))},
 			{Name: "tender", Ping: httpadapter.PingFunc(peerProbe(tenderPeer))},
 		},

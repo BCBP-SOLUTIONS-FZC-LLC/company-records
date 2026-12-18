@@ -14,8 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption/pkg/keys"
 )
 
 func apiEnv() map[string]string {
@@ -62,8 +65,12 @@ func TestLoadAPIDefaults(t *testing.T) {
 	assert.True(t, cfg.Process.IsDev())
 	assert.Equal(t, 5*time.Second, cfg.Database.StatementTimeout)
 	assert.True(t, cfg.Database.PGBouncerMode)
-	assert.Equal(t, 2*time.Second, cfg.Transit.Timeout)
+	assert.Equal(t, 2*time.Second, cfg.Transit.Encryption.Timeout, "the service sets 2 s above the library's 1 s (LLD §6.2 item 8)")
+	assert.Zero(t, cfg.Transit.Encryption.Retries, "the library's default of one retry")
+	assert.Equal(t, "company-records", cfg.Transit.Encryption.AuthRole)
+	assert.Equal(t, map[keys.Purpose]string{keys.PurposeRecords: "tender-erasure-{tenant_id}"}, cfg.Transit.Encryption.KeyTemplates)
 	assert.Equal(t, "company-records/restore-epoch", cfg.Transit.EpochKVPath)
+	assert.Equal(t, uuid.Nil, cfg.Transit.ProbeTenant)
 	assert.Equal(t, time.Second, cfg.Peers["TENDER"].Timeout)
 	assert.Equal(t, time.Second, cfg.Peers["CATALOG"].Timeout)
 	assert.Equal(t, 8*24*time.Hour, cfg.Events.OutboxPruneAfter)
@@ -80,7 +87,7 @@ func TestLoadNamesEveryMissingVariable(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrInvalid))
 	for _, name := range []string{"APP_ENV", "DATABASE_URL_FILE", "OUTBOX_RELAY_DATABASE_URL_FILE", "AUDIT_DATABASE_URL_FILE",
-		"COMPANY_RECORDS_EVENTS_TOPIC_ARN", "AWS_REGION", "TRANSIT_ERASURE_KEY_TEMPLATE", "TENDER_BASE_URL", "CATALOG_BASE_URL", "CALLER_GATEWAY",
+		"COMPANY_RECORDS_EVENTS_TOPIC_ARN", "AWS_REGION", "OPENBAO_ADDR", "TRANSIT_MOUNT", "TRANSIT_ERASURE_KEY_TEMPLATE", "TENDER_BASE_URL", "CATALOG_BASE_URL", "CALLER_GATEWAY",
 		"CALLER_TENDER_SERVICE", "CALLER_TENDER_DEPARTURE", "CALLER_METRICS_SCRAPER"} {
 		assert.Contains(t, err.Error(), name)
 	}
@@ -89,7 +96,7 @@ func TestLoadNamesEveryMissingVariable(t *testing.T) {
 func TestLoadReportsInvalidValuesWithTheMissingOnes(t *testing.T) {
 	env := apiEnv()
 	delete(env, "CATALOG_BASE_URL")
-	env["TRANSIT_TIMEOUT"] = "soon"
+	env["ENCRYPTION_TRANSIT_TIMEOUT"] = "soon"
 	env["AUDIT_LOG_TIMEOUT"] = "forever"
 	env["HTTP_PORT"] = "70000"
 	env["LOG_LEVEL"] = "chatty"
@@ -97,7 +104,7 @@ func TestLoadReportsInvalidValuesWithTheMissingOnes(t *testing.T) {
 	_, err := Load(API, MapSource(env))
 
 	require.ErrorIs(t, err, ErrInvalid)
-	for _, name := range []string{"CATALOG_BASE_URL", "TRANSIT_TIMEOUT", "AUDIT_LOG_TIMEOUT", "HTTP_PORT", "LOG_LEVEL"} {
+	for _, name := range []string{"CATALOG_BASE_URL", "ENCRYPTION_TRANSIT_TIMEOUT", "AUDIT_LOG_TIMEOUT", "HTTP_PORT", "LOG_LEVEL"} {
 		assert.Contains(t, err.Error(), name)
 	}
 }
@@ -112,6 +119,63 @@ func TestLoadAuditSettingsComeFromThePlatformLibrary(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "http://audit-log", cfg.Audit.BaseURL)
 	assert.Equal(t, "company-records-eu", cfg.Audit.SourceService)
+}
+
+func TestLoadEncryptionSettingsComeFromThePlatformLibrary(t *testing.T) {
+	env := apiEnv()
+	env["OPENBAO_ADDR"] = "https://openbao:8200"
+	env["OPENBAO_AUTH_ROLE"] = "company-records-eu"
+	env["ENCRYPTION_TRANSIT_TIMEOUT"] = "3s"
+	env["ENCRYPTION_TRANSIT_RETRIES"] = "2"
+	env["ENCRYPTION_PROBE_TENANT_ID"] = "00000000-0000-4000-8000-0000000000b1"
+
+	cfg, err := Load(API, MapSource(env))
+
+	require.NoError(t, err)
+	assert.Equal(t, "https://openbao:8200", cfg.Transit.Encryption.Addr)
+	assert.Equal(t, "company-records-eu", cfg.Transit.Encryption.AuthRole)
+	assert.Equal(t, 3*time.Second, cfg.Transit.Encryption.Timeout)
+	assert.Equal(t, 2, cfg.Transit.Encryption.Retries)
+	assert.Equal(t, uuid.MustParse("00000000-0000-4000-8000-0000000000b1"), cfg.Transit.ProbeTenant)
+}
+
+func TestLoadEncryptionSettingsAreRefusedByName(t *testing.T) {
+	tests := map[string]map[string]string{
+		"ENCRYPTION_TRANSIT_RETRIES":   {"ENCRYPTION_TRANSIT_RETRIES": "9"},
+		"TRANSIT_ERASURE_KEY_TEMPLATE": {"TRANSIT_ERASURE_KEY_TEMPLATE": "tender-erasure"},
+		"ENCRYPTION_PROBE_TENANT_ID":   {"ENCRYPTION_PROBE_TENANT_ID": "tenant"},
+	}
+	for name, change := range tests {
+		t.Run(name, func(t *testing.T) {
+			env := apiEnv()
+			for k, v := range change {
+				env[k] = v
+			}
+
+			_, err := Load(API, MapSource(env))
+
+			require.ErrorIs(t, err, ErrInvalid)
+			assert.Contains(t, err.Error(), name)
+		})
+	}
+}
+
+func TestLoadEncryptionSettingsAreNotReadByAJob(t *testing.T) {
+	cfg, err := Load(Jobs, MapSource(jobsEnv()))
+
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Transit.Encryption.Addr)
+}
+
+func TestLoadLocalEnvironment(t *testing.T) {
+	env := apiEnv()
+	env["APP_ENV"] = "local"
+
+	cfg, err := Load(API, MapSource(env))
+
+	require.NoError(t, err)
+	assert.True(t, cfg.Process.IsDev(), "a local stack runs as development")
+	assert.InDelta(t, 1.0, cfg.Process.TraceSampleRatio, 0)
 }
 
 func TestLoadRequiresPerWorkload(t *testing.T) {

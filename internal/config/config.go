@@ -10,7 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	auditconfig "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit/pkg/config"
+	encconfig "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption/pkg/config"
 )
 
 type Workload string
@@ -21,7 +24,10 @@ const (
 	Migrate Workload = "migrate"
 )
 
+// EnvLocal is a developer's own stack. The encryption library treats only "local" and "dev-local" as local, which allow
+// a plain address and a token file.
 const (
+	EnvLocal   = "local"
 	EnvDev     = "dev"
 	EnvStaging = "staging"
 	EnvProd    = "prod"
@@ -57,7 +63,7 @@ type Process struct {
 	FreshAuthMaxAge     time.Duration
 }
 
-func (p Process) IsDev() bool { return p.AppEnv == EnvDev }
+func (p Process) IsDev() bool { return p.AppEnv == EnvDev || p.AppEnv == EnvLocal }
 
 type Database struct {
 	URLFile          SecretFile
@@ -89,17 +95,15 @@ type Peer struct {
 	Timeout time.Duration
 }
 
-// Transit is the key service: the tenant erasure key, the epoch entry and the client's timeout (LLD §6.2, §8.1).
+// Transit is the key service: the settings of the platform encryption library, the root certificates and the entry
+// of the restore epoch (LLD §6.2, §8.1). ProbeTenant is the tenant of the library's readiness probe; none skips its key
+// checks.
 type Transit struct {
-	Addr               string
-	AuthRole           string
-	TokenFile          SecretFile
-	RootCAs            *x509.CertPool
-	Mount              string
-	ErasureKeyTemplate string
-	Timeout            time.Duration
-	EpochKVMount       string
-	EpochKVPath        string
+	Encryption   encconfig.Config
+	RootCAs      *x509.CertPool
+	EpochKVMount string
+	EpochKVPath  string
+	ProbeTenant  uuid.UUID
 }
 
 // Callers are the mesh principals of LLD §6.3.
@@ -158,9 +162,9 @@ func loadProcess(r *reader, w Workload) Process {
 		FreshAuthMaxAge:     time.Duration(r.count("FRESH_AUTH_MAX_AGE_SECONDS", 900)) * time.Second,
 	}
 	switch p.AppEnv {
-	case "", EnvDev, EnvStaging, EnvProd:
+	case "", EnvLocal, EnvDev, EnvStaging, EnvProd:
 	default:
-		r.invalid = append(r.invalid, "APP_ENV (dev, staging or prod)")
+		r.invalid = append(r.invalid, "APP_ENV (local, dev, staging or prod)")
 	}
 	switch p.LogLevel {
 	case "debug", "info", "warn", "error":
@@ -171,7 +175,7 @@ func loadProcess(r *reader, w Workload) Process {
 		r.invalid = append(r.invalid, "LOG_LEVEL (debug is refused in staging and production)")
 	}
 	sampleDefault := 0.1
-	if p.AppEnv == EnvDev {
+	if p.IsDev() {
 		sampleDefault = 1.0
 	}
 	p.TraceSampleRatio = r.float("OTEL_TRACES_SAMPLER_ARG", sampleDefault)
@@ -218,19 +222,48 @@ func loadPeers(r *reader, w Workload) map[string]Peer {
 	}
 }
 
+// transitTimeout is the timeout of one OpenBao attempt, above the library's default of 1 s (LLD §6.2 item 8).
+const transitTimeout = 2 * time.Second
+
 func loadTransit(r *reader, w Workload) Transit {
 	need := w == API
 	t := Transit{
-		Addr:               r.required("OPENBAO_ADDR", need),
-		AuthRole:           r.str("OPENBAO_AUTH_ROLE", ServiceName),
-		TokenFile:          SecretFile(r.str("OPENBAO_TOKEN_FILE", "")),
-		Mount:              r.required("TRANSIT_MOUNT", need),
-		ErasureKeyTemplate: r.required("TRANSIT_ERASURE_KEY_TEMPLATE", need),
-		Timeout:            r.limit("TRANSIT_TIMEOUT", 2*time.Second),
-		EpochKVMount:       r.str("OPENBAO_EPOCH_KV_MOUNT", "secret"),
-		EpochKVPath:        r.str("OPENBAO_EPOCH_KV_PATH", "company-records/restore-epoch"),
+		EpochKVMount: r.str("OPENBAO_EPOCH_KV_MOUNT", "secret"),
+		EpochKVPath:  r.str("OPENBAO_EPOCH_KV_PATH", "company-records/restore-epoch"),
+		RootCAs:      loadRootCAs(r, "OPENBAO_CA_FILE"),
 	}
-	t.RootCAs = loadRootCAs(r, "OPENBAO_CA_FILE")
+	addr := r.required("OPENBAO_ADDR", need)
+	mount := r.required("TRANSIT_MOUNT", need)
+	template := r.required("TRANSIT_ERASURE_KEY_TEMPLATE", need)
+	if !need || addr == "" || mount == "" || template == "" {
+		return t
+	}
+	enc, err := encconfig.FromLookup(func(name string) (string, bool) {
+		v, ok := r.src(name)
+		if name == encconfig.EnvAuthRole && strings.TrimSpace(v) == "" {
+			return ServiceName, true
+		}
+		return v, ok
+	})
+	if err != nil {
+		name := encconfig.Variable(err)
+		if name == "" {
+			name = "the OpenBao settings"
+		}
+		r.invalid = append(r.invalid, name+" (refused by the platform encryption library)")
+		return t
+	}
+	if enc.Timeout == 0 {
+		enc.Timeout = transitTimeout
+	}
+	t.Encryption = enc
+	if raw, ok := r.raw("ENCRYPTION_PROBE_TENANT_ID"); ok {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			r.invalid = append(r.invalid, "ENCRYPTION_PROBE_TENANT_ID (a tenant id)")
+		}
+		t.ProbeTenant = id
+	}
 	return t
 }
 

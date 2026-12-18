@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit v0.1.2
+	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption v0.1.1
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2 v2.5.0
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2 v2.11.1
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2 v2.2.1

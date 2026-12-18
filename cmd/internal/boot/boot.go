@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit/pkg/audit"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption/pkg/encryption"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/logger"
@@ -118,6 +119,9 @@ func Telemetry(cfg *config.Config, log port.Logger) (*metrics.Metrics, func(), e
 	}
 	for _, w := range auditWarnings {
 		log.Warn("platform-audit metric not registered", map[string]any{"metric": w.Metric, "error": w.Error()})
+	}
+	for _, w := range encryption.InitMetrics() {
+		log.Warn("platform-encryption metric not registered", map[string]any{"metric": w.Metric, "error": w.Err})
 	}
 	m, err := metrics.New(reg)
 	if err != nil {

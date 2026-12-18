@@ -6,14 +6,20 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/obsregistry"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption/pkg/enctest"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption/pkg/keys"
+	enctransit "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption/pkg/transit"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/obsregistry"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/config"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
@@ -109,6 +115,41 @@ func TestTelemetryBuildsTheServiceMetrics(t *testing.T) {
 	m.DocumentCheckRefusal("not_found")
 	m.ContactHashStale(1)
 	m.IdempotencyOutcome("new")
+}
+
+func TestTelemetryRegistersTheEncryptionLibraryMetrics(t *testing.T) {
+	cfg := &config.Config{
+		Workload: config.API,
+		Process:  config.Process{ServiceName: "company-records", ObservabilityDomain: "tender_management", AppEnv: "dev"},
+	}
+	log, err := newLogger("dev")
+	require.NoError(t, err)
+
+	_, flush, err := Telemetry(cfg, log)
+	require.NoError(t, err)
+	t.Cleanup(flush)
+
+	fake := enctest.NewTransit(t)
+	tenant := uuid.New()
+	fake.CreateKey("tender-erasure-"+tenant.String(), true)
+	token := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(token, []byte("static"), 0o600))
+	fake.AllowStaticToken("static", "company-records")
+	client, err := enctransit.New(enctransit.Config{
+		Addr: fake.URL(), Mount: fake.Mount(), TokenFile: token, Environment: "local", HTTPClient: fake.HTTPClient(),
+		KeyTemplates: map[keys.Purpose]string{keys.PurposeRecords: "tender-erasure-{tenant_id}"}, Timeout: 5 * time.Second,
+	})
+	require.NoError(t, err)
+	_, err = client.LatestVersion(t.Context(), tenant)
+	require.NoError(t, err)
+
+	families, err := gincommon.MetricsGatherer().Gather()
+	require.NoError(t, err)
+	var names []string
+	for _, f := range families {
+		names = append(names, f.GetName())
+	}
+	assert.Contains(t, names, "platform_encryption_operations_total", "a library call is counted once Telemetry registered its collectors")
 }
 
 // TestStandard_LibrariesShareRegistryCollectors scrapes the registry that Telemetry builds, with every service
