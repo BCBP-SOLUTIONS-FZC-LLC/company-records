@@ -39,8 +39,18 @@ func title(code string) string {
 
 func ProblemType(c errcode.Code) problem.Type { return problemTypes[c.Name()] }
 
-func toProblem(e *errcode.Error) *problem.Error {
-	p := problem.NewError(ProblemType(e.Code), e.Detail)
+// meshValidationType is the VALIDATION_FAILED of a mesh route, which answers 422 (contract §4.1, §4.2).
+var meshValidationType = problem.MustType(problemDomain, typeName(errcode.ValidationFailed.Name()), title(errcode.ValidationFailed.Name()), http.StatusUnprocessableEntity, errcode.ValidationFailed.Name())
+
+// meshKey marks a request that came through the internal chain.
+const meshKey = "company_records.mesh"
+
+func toProblem(e *errcode.Error, mesh bool) *problem.Error {
+	typ := ProblemType(e.Code)
+	if mesh && e.Code.Name() == errcode.ValidationFailed.Name() {
+		typ = meshValidationType
+	}
+	p := problem.NewError(typ, e.Detail)
 	p.Err = e
 	if e.Code.Status() == http.StatusInternalServerError {
 		p.Detail = ""
@@ -79,5 +89,5 @@ func AbortWithError(c *gin.Context, err error) {
 	if e.RetryAfter > 0 && (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable) {
 		c.Header("Retry-After", strconv.Itoa(int(math.Ceil(e.RetryAfter.Seconds()))))
 	}
-	gincommon.AbortWithProblem(c, toProblem(e))
+	gincommon.AbortWithProblem(c, toProblem(e, c.GetBool(meshKey)))
 }

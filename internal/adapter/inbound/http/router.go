@@ -67,7 +67,7 @@ func NewRouter(cfg Config) (*gin.Engine, error) {
 	// The service's own identity checks run first, so a refusal carries the codes of LLD §4.1; the platform's
 	// protected chain then builds the request context for logging and propagation.
 	internalChain := func(rt Route) []gin.HandlerFunc {
-		chain := []gin.HandlerFunc{securityEvents(metrics), SystemIdentity(rt.Callers...), PathTenant("tenant_id", cfg.Log)}
+		chain := []gin.HandlerFunc{securityEvents(metrics), meshRoute, SystemIdentity(rt.Callers...), PathTenant("tenant_id", cfg.Log)}
 		chain = append(chain, protected...)
 		return append(chain, rt.Handlers...)
 	}
@@ -85,6 +85,11 @@ func NewRouter(cfg Config) (*gin.Engine, error) {
 		return nil, err
 	}
 	return r, nil
+}
+
+func meshRoute(c *gin.Context) {
+	c.Set(meshKey, true)
+	c.Next()
 }
 
 // securityEvents counts, once the chain has answered, a refusal that is a security event, whichever layer refused it.

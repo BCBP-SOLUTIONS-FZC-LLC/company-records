@@ -85,19 +85,21 @@ type Services struct {
 	Vendors VendorService
 	Library LibraryService
 	Privacy PrivacyService
+
+	Promotions PromotionService
+	Records    RecordsService
+	Callers    MeshCallers
 }
 
 // BuiltRoutes is the route table the server registers. A route group is added here when it is built, and its
 // operations leave NotBuilt in the same change.
 func BuiltRoutes(s Services) Routes {
-	return Join(ClientRoutes(s.Clients), TradeRoutes(s.Trades), VendorRoutes(s.Vendors), LibraryRoutes(s.Library), PrivacyRoutes(s.Privacy))
+	return Join(
+		ClientRoutes(s.Clients), TradeRoutes(s.Trades), VendorRoutes(s.Vendors), LibraryRoutes(s.Library), PrivacyRoutes(s.Privacy),
+		InternalRoutes(s.Promotions, s.Records, s.Callers),
+	)
 }
 
 // NotBuilt lists the operations of api/openapi.yaml that no route serves yet. The list only shrinks: the parity test
 // fails for an operation that is neither routed nor listed, and for one that is both.
-var NotBuilt = []string{
-	"POST /api/v1/internal/tenants/{tenant_id}/library/items",
-	"POST /api/v1/internal/tenants/{tenant_id}/clients:match",
-	"GET /api/v1/internal/tenants/{tenant_id}/records",
-	"DELETE /api/v1/internal/tenants/{tenant_id}/records",
-}
+var NotBuilt []string

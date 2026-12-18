@@ -26,13 +26,16 @@ var fixedNow = time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 
 func testRoutes() Routes {
 	ok := func(c *gin.Context) { c.Status(http.StatusNoContent) }
+	invalid := func(c *gin.Context) { AbortWithError(c, Validation("address", "is not an email address")) }
 	return Routes{
 		User: []Route{
 			{Method: "GET", Path: "/clients", Handlers: []gin.HandlerFunc{ok}},
+			{Method: "POST", Path: "/clients", Handlers: []gin.HandlerFunc{invalid}},
 			{Method: "POST", Path: "/privacy/contact-erasures", FreshAuth: true, Handlers: []gin.HandlerFunc{ok}},
 		},
 		Internal: []Route{
 			{Method: "GET", Path: "/tenants/:tenant_id/records", Callers: []string{"cluster.local/ns/tender-app/sa/tender-service"}, Handlers: []gin.HandlerFunc{ok}},
+			{Method: "POST", Path: `/tenants/:tenant_id/clients\:match`, Callers: []string{"cluster.local/ns/tender-app/sa/tender-service"}, Handlers: []gin.HandlerFunc{invalid}},
 		},
 	}
 }
@@ -116,6 +119,24 @@ func TestInternalRoutesAdmitOnlyTheirCaller(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, send(r, "GET", other, h).Code)
 
 	assert.Equal(t, []string{"caller_not_admitted", "tenancy_violation"}, m.events)
+}
+
+func TestAValidationFailureAnswers422OnAMeshRouteAnd400OnAUserRoute(t *testing.T) {
+	r := newTestRouter(t, okPing(), nil)
+	tenant := uuid.NewString()
+	mesh := map[string]string{
+		headerTenantID: tenant, headerUserID: "iam-system", headerTenantRoles: "iam-system",
+		headerClientCert: "URI=spiffe://cluster.local/ns/tender-app/sa/tender-service",
+	}
+
+	w := send(r, "POST", "/api/v1/internal/tenants/"+tenant+"/clients:match", mesh)
+	assert.Equal(t, http.StatusUnprocessableEntity, w.Code)
+	assert.Contains(t, w.Body.String(), `"errorCode":"VALIDATION_FAILED"`)
+	assert.Contains(t, w.Body.String(), `"status":422`)
+
+	w = send(r, "POST", "/api/v1/clients", userHeaders())
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), `"errorCode":"VALIDATION_FAILED"`)
 }
 
 func TestUnknownRouteAndMethodAreProblems(t *testing.T) {

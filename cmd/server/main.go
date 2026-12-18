@@ -23,6 +23,7 @@ import (
 	pgidem "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/idempotency"
 	pglibrary "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/library"
 	pgstate "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/state"
+	pgtenant "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/tenant"
 	pgtrade "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/trade"
 	pgvendor "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/vendors"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/tender"
@@ -32,6 +33,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/clients"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/library"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/privacy"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/records"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/trades"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/vendors"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/write"
@@ -43,6 +45,9 @@ func (systemClock) Now() time.Time { return time.Now() }
 
 // requestDeadline bounds a request, a write with its document check included (LLD §4.5).
 const requestDeadline = 30 * time.Second
+
+// deletionLockWait is how long a tenant deletion waits for the writes in flight before it answers 503 (LLD §9.2).
+const deletionLockWait = 2 * time.Second
 
 func main() {
 	os.Exit(run(config.OSSource(), os.Stderr, boot.SignalStop()))
@@ -147,7 +152,8 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 	catalogPeer := peer.New("catalog", cfg.Peers["CATALOG"].BaseURL, nil, withM)
 	tenderPeer := peer.New("tender", cfg.Peers["TENDER"].BaseURL, nil, withM)
 	clock := systemClock{}
-	runner := write.NewRunner(postgres.NewTransactor(p.app, m), pgidem.NewStore(p.app, clock), clock).WithMetrics(m)
+	transactor := postgres.NewTransactor(p.app, m)
+	runner := write.NewRunner(transactor, pgidem.NewStore(p.app, clock), clock).WithMetrics(m)
 	departments := catalog.NewDepartments(catalogPeer, cfg.Peers["CATALOG"].Timeout).WithMetrics(m)
 	clientService := clients.New(clients.Deps{
 		Run: runner, Store: pgclient.NewStore(p.app), Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(p.app),
@@ -173,6 +179,11 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 		Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(p.app), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq),
 		Crypto: keys, Clock: clock,
 	})
+	recordsService := records.New(records.Deps{
+		Finder: pgcontact.NewFinder(p.app), Crypto: keys, Clients: pgclient.NewStore(p.app), ClientPages: pgclient.NewStore(p.app),
+		VendorPages: pgvendor.NewStore(p.app), LibraryPages: pglibrary.NewStore(p.app), Snapshot: transactor, Epoch: pgstate.NewStore(p.app),
+		Run: transactor, Deletion: pgtenant.NewStore(deletionLockWait), Audit: audittrail.New(enq), Clock: clock,
+	})
 	router, err := httpadapter.NewRouter(httpadapter.Config{
 		Gin:             boot.GinConfig(cfg, log),
 		AppEnv:          cfg.Process.AppEnv,
@@ -184,7 +195,11 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 			{Name: "catalog", Ping: httpadapter.PingFunc(peerProbe(catalogPeer))},
 			{Name: "tender", Ping: httpadapter.PingFunc(peerProbe(tenderPeer))},
 		},
-		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService, Trades: tradeService, Vendors: vendorService, Library: libraryService, Privacy: privacyService}),
+		Routes: httpadapter.BuiltRoutes(httpadapter.Services{
+			Clients: clientService, Trades: tradeService, Vendors: vendorService, Library: libraryService, Privacy: privacyService,
+			Promotions: libraryService, Records: recordsService,
+			Callers: httpadapter.MeshCallers{TenderService: cfg.Callers.TenderService, TenderDeparture: cfg.Callers.TenderDeparture},
+		}),
 		FreshAuthMaxAge: cfg.Process.FreshAuthMaxAge,
 		Log:             log,
 		Metrics:         m,
