@@ -60,6 +60,17 @@ sql:
         sql_package: pgx/v5
         emit_db_tags: true
         emit_empty_slices: true
+  - name: library
+    engine: postgresql
+    schema: db/migrations
+    queries: db/queries/library
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/adapter/outbound/postgres/library/sqlcgen
+        sql_package: pgx/v5
+        emit_db_tags: true
+        emit_empty_slices: true
   - name: contact
     engine: postgresql
     schema: db/migrations
