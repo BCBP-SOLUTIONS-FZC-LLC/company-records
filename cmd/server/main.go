@@ -31,6 +31,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/clients"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/library"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/privacy"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/trades"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/vendors"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/write"
@@ -167,6 +168,11 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 		Run: runner, Store: pglibrary.NewStore(p.app), Clients: pgclient.NewStore(p.app), Epoch: pgstate.NewStore(p.app),
 		Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys, Documents: documents, Clock: clock,
 	})
+	privacyService := privacy.New(privacy.Deps{
+		Run: runner, Finder: pgcontact.NewFinder(p.app), Clients: pgclient.NewStore(p.app), Vendors: pgvendor.NewStore(p.app),
+		Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(p.app), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq),
+		Crypto: keys, Clock: clock,
+	})
 	router, err := httpadapter.NewRouter(httpadapter.Config{
 		Gin:             boot.GinConfig(cfg, log),
 		AppEnv:          cfg.Process.AppEnv,
@@ -178,7 +184,7 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 			{Name: "catalog", Ping: httpadapter.PingFunc(peerProbe(catalogPeer))},
 			{Name: "tender", Ping: httpadapter.PingFunc(peerProbe(tenderPeer))},
 		},
-		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService, Trades: tradeService, Vendors: vendorService, Library: libraryService}),
+		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService, Trades: tradeService, Vendors: vendorService, Library: libraryService, Privacy: privacyService}),
 		FreshAuthMaxAge: cfg.Process.FreshAuthMaxAge,
 		Log:             log,
 		Metrics:         m,

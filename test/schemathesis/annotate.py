@@ -112,6 +112,14 @@ REASONS = {
         "integer is schema-valid; the code reads the number as a 64-bit integer and answers 400 VALIDATION_FAILED "
         "(LLD §4.8)."
     ),
+    ("POST /api/v1/privacy/contact-erasures", "positive_data_acceptance", "400"): (
+        "The reference of an erasure request with a control character is refused with 400 VALIDATION_FAILED "
+        "(LLD §4.2, §4.9); the ContactPrivacyRequest schema has no pattern for it."
+    ),
+    ("POST /api/v1/privacy/contact-access-requests", "positive_data_acceptance", "400"): (
+        "The reference of an access request with a control character is refused with 400 VALIDATION_FAILED "
+        "(LLD §4.2, §4.9); the ContactPrivacyRequest schema has no pattern for it."
+    ),
 }
 
 

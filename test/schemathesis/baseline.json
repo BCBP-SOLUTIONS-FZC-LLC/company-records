@@ -173,6 +173,26 @@
       "reason": "The expected_version_no of a new version has no format in the spec, so a value above the largest 64-bit integer is schema-valid; the code reads the number as a 64-bit integer and answers 400 VALIDATION_FAILED (LLD §4.8). A title with a control character is refused the same way."
     },
     {
+      "id": "aa909e",
+      "operation": "POST /api/v1/privacy/contact-access-requests",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "400",
+      "first_seen": "2026-12-18",
+      "last_seen": "2026-12-18",
+      "reason": "The reference of an access request with a control character is refused with 400 VALIDATION_FAILED (LLD §4.2, §4.9); the ContactPrivacyRequest schema has no pattern for it."
+    },
+    {
+      "id": "07e0d2",
+      "operation": "POST /api/v1/privacy/contact-erasures",
+      "check": "positive_data_acceptance",
+      "failure": "RejectedPositiveData",
+      "signature": "400",
+      "first_seen": "2026-12-18",
+      "last_seen": "2026-12-18",
+      "reason": "The reference of an erasure request with a control character is refused with 400 VALIDATION_FAILED (LLD §4.2, §4.9); the ContactPrivacyRequest schema has no pattern for it."
+    },
+    {
       "id": "e4c775",
       "operation": "POST /api/v1/trades",
       "check": "negative_data_rejection",
