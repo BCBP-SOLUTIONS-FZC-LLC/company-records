@@ -102,7 +102,7 @@ The Company Records Service holds a tenant's clients, vendors and company conten
 | Tender Service | Both | Contract routes and events; the document-version read this service calls |
 | Gateway | Inbound | Every user route, with the identity headers |
 | Catalog | Outbound | The department read for `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` |
-| OpenBao | Outbound | Transit encryption and HMAC under the tenant's erasure key |
+| OpenBao | Outbound | Encryption and keyed hashing under the tenant's erasure key, through the platform encryption library |
 | Audit Log | Outbound | Audit entries through platform-audit |
 | SNS | Outbound | `companyrecords.events` through the platform-events outbox |
 
@@ -147,10 +147,10 @@ The Company Records Service holds a tenant's clients, vendors and company conten
 
 ### 2.3 Contacts and erasure
 
-1. Each contact email of a client or a vendor has a keyed hash in `contact_lookup`: the transit engine's HMAC of the trimmed, lower-cased address under the tenant's erasure key, with the key version it was made under. The hashes are rewritten in the transaction that changes the contacts.
+1. Each contact email of a client or a vendor has a keyed hash in `contact_lookup`: the encryption library's keyed hash of the trimmed, lower-cased address under the tenant's erasure key, with the key version it was made under. The hashes are rewritten in the transaction that changes the contacts.
 2. A rotation of the tenant's key is followed by a daily job that re-hashes every contact of the tenant under the new key version (§7.1). Until it finishes, a lookup hashes under every key version present.
 3. A client match hashes the sender's address under each key version present and reads the client rows of the tenant's active clients with that hash. Exactly one, none or several clients match, and the contract's match route reports at most two.
-4. A person's erasure or access request is served by hashing the person's address under each key version present and reading every client and vendor row with one of those hashes. For each record, the service rewrites the encrypted object without the contact and deletes the contact's hash. The record stays.
+4. A person's erasure or access request is served by hashing the person's address under each key version present and reading every client and vendor row with one of those hashes. For each record, the service rewrites the encrypted object without the contact and deletes the contact's hash. The record stays. Each record changes in a transaction of its own. A record that changes between its read and its lock is read again, up to three times in all, and a record that still moves answers `409 OPTIMISTIC_LOCK_CONFLICT`; the records already changed stay changed, and a repeat of the request finishes the rest.
 5. An erasure raises the record's `record_version`, and is one change event and one `client.contact_erased` or `vendor.contact_erased` audit entry. The event carries no contact.
 
 ### 2.4 Content library
@@ -245,7 +245,7 @@ One row for the whole database. No row-level security.
 | `portal_url` | `text` | An `https` URL of at most 2,048 characters. |
 | `packaging_rules` | `jsonb` | The Client Packaging rule set, in the shape of the Tender Service's `PackagingRules`. NULL when none. |
 | `archived_at` | `timestamptz` | Set on archive, cleared on restore. |
-| `protected` | `text` | Transit ciphertext under the tenant's erasure key: contacts and correspondence addresses. NULL until one is entered. |
+| `protected` | `text` | The sealed value under the tenant's erasure key, bound to the tenant, table and row: contacts and correspondence addresses. NULL until one is entered. |
 | `record_version` | `bigint NOT NULL DEFAULT 1` | Raised by one with every change. |
 | `created_at`, `updated_at` | `timestamptz NOT NULL DEFAULT now()` | |
 
@@ -257,7 +257,7 @@ Indexes: `client_name_prefix_idx` on `(tenant_id, lower(name) text_pattern_ops, 
 | Column | Type | Notes |
 | :--- | :--- | :--- |
 | `tenant_id` | `uuid NOT NULL` | |
-| `email_hmac` | `text NOT NULL` | The transit engine's HMAC of the trimmed, lower-cased email under the tenant's erasure key, prefixed with the key version. |
+| `email_hmac` | `text NOT NULL` | The encryption library's keyed hash of the trimmed, lower-cased email under the tenant's erasure key, prefixed with the key version. |
 | `record_kind` | `text NOT NULL` | CHECK `record_kind IN ('client', 'vendor')`. |
 | `client_id` | `uuid` | Foreign key to `client`, ON DELETE CASCADE. Set for a client contact. |
 | `vendor_id` | `uuid` | Foreign key to `vendor`, ON DELETE CASCADE. Set for a vendor contact. |
@@ -277,7 +277,7 @@ Indexes: the unique index serves both the client match and the erasure lookup.
 | `prequalified_until` | `date` | End of the vendor's own prequalification. |
 | `prequalification_document_ids` | `uuid[] NOT NULL DEFAULT '{}'` | At most 20 Tender Service tenant-level document versions. |
 | `archived_at` | `timestamptz` | Set on archive, cleared on restore. |
-| `protected` | `text` | Transit ciphertext under the tenant's erasure key: contacts and notes. |
+| `protected` | `text` | The sealed value under the tenant's erasure key, bound to the tenant, table and row: contacts and notes. |
 | `record_version` | `bigint NOT NULL DEFAULT 1` | Raised by one with every change. |
 | `created_at`, `updated_at` | `timestamptz NOT NULL DEFAULT now()` | |
 
@@ -318,7 +318,7 @@ Trigger: an update that changes `kind`, `owning_department_id`, `client_id`, `so
 | `document_version_ids` | `uuid[] NOT NULL DEFAULT '{}'` | At most 20 Tender Service tenant-level document versions. |
 | `retired` | `boolean NOT NULL DEFAULT false` | |
 | `recorded_by_subject_id` | `uuid NOT NULL` | The person who recorded it; for a promotion, the approver. |
-| `protected` | `text` | Transit ciphertext under the tenant's erasure key: the summary and an approved answer's text. |
+| `protected` | `text` | The sealed value under the tenant's erasure key, bound to the tenant, table and row: the summary and an approved answer's text. |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | |
 
 Constraints: `UNIQUE (item_id, version_no)`; `CHECK (num_nonnulls(valid_until, review_by) = 1)`; `CHECK (cardinality(document_version_ids) <= 20)`.
@@ -416,7 +416,7 @@ Every error is the platform's RFC 9457 problem document with `errorCode` (contra
 ### 4.3 Idempotency
 
 1. A route that creates something takes a required `Idempotency-Key` header of 8 to 128 characters. A missing or malformed key answers `400 VALIDATION_FAILED` naming the header.
-2. A route that runs the document check (a peer call) inserts the key row first, with the request's SHA-256 fingerprint and a 30-second lease, in its own transaction, and completes it in the effect transaction. Every other route inserts the completed row in the effect transaction. A row expires after 24 hours.
+2. A route that runs the document check (a peer call) inserts the key row first, with the request's SHA-256 fingerprint and a 30-second lease, in its own transaction, and completes it in the effect transaction. The four library write routes take the same path, the retire and restore routes included: a repeat of either with a stale `expected_version_no` answers what the first request did. Every other route inserts the completed row in the effect transaction. A row expires after 24 hours.
 3. The completed row keeps the response status and the id of the record it produced, never a body.
 4. A repeat with the same fingerprint answers the stored status with the record as it stands now, shaped for the caller as a read is, with the header `Idempotent-Replayed: true`. A repeat while a lease is live answers `409 IDEMPOTENCY_KEY_IN_FLIGHT`. On a route that writes the key in the effect transaction, a concurrent repeat waits on the key's primary key and then replays. A repeat after a lease passed with no completion runs the request again. A leased request that fails deletes its key row, so a repeat runs at once. A repeat with another fingerprint answers `422 IDEMPOTENCY_KEY_REUSED`.
 5. A route that changes an existing record takes the expected `record_version` (clients, vendors, trades) or `expected_version_no` (library). A library route takes it together with its `Idempotency-Key`. A mismatch answers `409 OPTIMISTIC_LOCK_CONFLICT` with the current value.
@@ -488,16 +488,17 @@ The trade list (§2.8):
 2. `summary` and `answer_text` are returned to every member, because the library serves the whole tenant. Their decryption happens on the detail and version reads only; a list carries titles and no summary.
 3. `LIBRARY_FIELD_INVALID` answers a `client_id` on an item that is not a standing qualification, a standing qualification without one, or `answer_text` on an item that is not an approved answer.
 4. A user route never sets `source_content_version_id`; only the promotion route does.
+5. A `client_id` on a new item that names no client of the tenant answers `CLIENT_REFERENCE_INVALID`, and one that names an archived client answers `CLIENT_ARCHIVED`. Both are checked after the kind: a `client_id` on any kind but a standing qualification answers `LIBRARY_FIELD_INVALID`, as does `answer_text` on a version of any kind but an approved answer.
 
 ### 4.9 Privacy
 
 | Route | Who | Request | Response | Errors |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST /api/v1/privacy/contact-erasures` | Tenant Admin, with fresh authentication | `ContactPrivacyRequest`: `email`*, `basis`* (`data_subject_request` or `legal_instruction`), `reference`* (1 to 100 characters, naming no person) | `200 ContactErasureResult`: `erased`, the client and vendor ids whose contact was erased; an empty list when none matched | `VALIDATION_FAILED`, `FRESH_AUTHENTICATION_REQUIRED` 401 |
+| `POST /api/v1/privacy/contact-erasures` | Tenant Admin, with fresh authentication | `ContactPrivacyRequest`: `email`*, `basis`* (`data_subject_request` or `legal_instruction`), `reference`* (1 to 100 characters, naming no person) | `200 ContactErasureResult`: `erased`, the client and vendor ids whose contact was erased; an empty list when none matched | `VALIDATION_FAILED`, `FRESH_AUTHENTICATION_REQUIRED` 401, `OPTIMISTIC_LOCK_CONFLICT` |
 | `POST /api/v1/privacy/contact-access-requests` | Tenant Admin, with fresh authentication | `ContactPrivacyRequest` | `200 ContactAccessResult`: each client and vendor naming the person, with its contact entry | `VALIDATION_FAILED`, `FRESH_AUTHENTICATION_REQUIRED` |
 
 1. Both routes hash the address and read `contact_lookup` (§2.3). An erasure rewrites each record in one transaction, as §2.3 item 4 states.
-2. An access request decrypts only the matching records. Both routes write one audit entry for the request, `privacy.contact_erasure` or `privacy.contact_access`, with the basis, the reference and the record ids, and no address. The erasure entry also carries the keyed contact hash with its key version (Appendix A, S3-9). An erasure also writes the `client.contact_erased` or `vendor.contact_erased` entry of each record it changed.
+2. An access request decrypts only the matching records. Both routes write one audit entry for the request, `privacy.contact_erasure` or `privacy.contact_access`, with the basis, the reference and the record ids, and no address. The entry is written in a transaction of its own before any record is read or changed, with the tenant as its target, so a request that fails afterwards still stands on the audit trail and a restore can replay it. The erasure entry also carries the keyed contact hash with its key version (Appendix A, S3-9). An erasure also writes the `client.contact_erased` or `vendor.contact_erased` entry of each record it changed.
 
 ### 4.10 Mesh routes
 
@@ -506,6 +507,11 @@ The four routes of the contract (§4), mesh-only and tagged `Internal`, behave e
 - `POST /api/v1/internal/tenants/{tenant_id}/clients:match` reads `contact_lookup` for active clients.
 - `GET /api/v1/internal/tenants/{tenant_id}/records` pages clients, then vendors, then library versions, each by id, the cursor naming the kind and the last id. Each page is read in one repeatable-read transaction and carries `restore_epoch` from it.
 - `DELETE /api/v1/internal/tenants/{tenant_id}/records` runs the tenant deletion of §2.7.
+
+1. A promotion answers `201` when it creates the item and `200` when an item for the source content version exists. A repeat of its key answers the stored status with the header `Idempotent-Replayed: true`, and the ids of the item as it stands. An empty `title` or `text` answers `422 VALIDATION_FAILED`.
+2. The cursor of the records read is opaque to the caller.
+3. A client match decides by the contact hash alone: it hashes the address under each key version present, reads the active clients with that hash and decrypts nothing (open item B9).
+4. A body that is not `application/json` on the promotion and match routes answers `415 UNSUPPORTED_MEDIA_TYPE`.
 
 ### 4.11 Error codes
 
@@ -539,7 +545,7 @@ The four routes of the contract (§4), mesh-only and tagged `Internal`, behave e
 | `FRESH_AUTHENTICATION_REQUIRED` | 401 | The privacy route needs a recent sign-in. |
 | `VALIDATION_FAILED` | 400, or 422 on a mesh route | The body or a parameter is invalid. |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | The body is not `application/json`. |
-| `ENCRYPTION_UNAVAILABLE` | 503 | The transit engine did not answer a call the route needs, or the tenant's key is absent (§7.3). |
+| `ENCRYPTION_UNAVAILABLE` | 503 | The encryption library failed a call the route needs (the engine unreachable or too slow, a refused role, a damaged stored value) or the tenant's key is absent (§6.2). |
 | `DEPARTMENTS_UNAVAILABLE` | 503 | The Catalog did not answer and no department id is cached. |
 | `SERVICE_UNAVAILABLE` | 503 | The database did not answer. |
 | `INTERNAL_ERROR` | 500 | An unexpected fault, a row-level security refusal included. |
@@ -591,12 +597,15 @@ A promotion that finds an existing item enqueues nothing. A change of the trade 
 
 ### 6.2 Encryption
 
-1. Protected fields are encrypted by the platform OpenBao transit engine under the tenant's erasure key, the key the Tender Service creates and destroys. The mount and key name come from `TRANSIT_MOUNT` and `TRANSIT_ERASURE_KEY_TEMPLATE`, filled with the tenant id, the same values the Tender Service uses.
-2. A protected field set is one JSON object, encrypted with the tenant id, the table name and the row id as the derivation context, as the Tender Service encrypts (Tender LLD §3.10). A library version's object holds the summary and text; a client's the contacts and addresses; a vendor's the contacts and notes.
-3. The service's OpenBao policy allows `encrypt`, `decrypt`, `hmac` and `read` of a key's latest version on the tenant keys. It allows no key creation, rotation, deletion, configuration change or export.
-4. A contact hash is the transit `hmac` of the trimmed, lower-cased address, stored with its key version prefix (`v<n>:`). A match, an erasure and an access request hash the address under each key version present in the tenant's `contact_lookup` rows, normally one.
-5. A key rotation changes the version used for new hashes and ciphertexts. Ciphertexts are never rewrapped; earlier versions stay decryptable until the key is destroyed.
-6. A decryption refused because the tenant's key is absent counts `erasure_key_missing_total` and answers `503 ENCRYPTION_UNAVAILABLE`; it pages, and the runbook checks whether the tenant is departing.
+1. Protected fields are sealed and opened by the platform encryption library (`platform-encryption`) under the tenant's erasure key, the key purpose `records`. The Tender Service creates and destroys the key. The service holds no document key. The mount and key name come from `TRANSIT_MOUNT` and `TRANSIT_ERASURE_KEY_TEMPLATE`, filled with the tenant id, the same values the Tender Service uses. The library owns the OpenBao login, the key derivation, the retry and the metrics.
+2. A protected field set is one JSON object, sealed with the binding context `pe1:<tenant id>:<table>:<row id>`. The table is `client`, `vendor` or `library_item_version`. A library version's object holds the summary and text; a client's the contacts and addresses; a vendor's the contacts and notes. A value sealed for one row does not open under another row's context.
+3. The service's OpenBao role allows `encrypt`, `decrypt`, `hmac` and a read of the key on the tenant keys, and the token renewal the library performs. It allows no key creation, rotation, deletion, configuration change or export.
+4. A contact hash is the library's keyed hash of the trimmed, lower-cased address, stored with its key version prefix (`v<n>:`). A write hashes under the key's latest version. A match, an erasure and an access request hash the address under each key version present in the tenant's `contact_lookup` rows, normally one.
+5. A key rotation changes the version used for new hashes and ciphertexts. Ciphertexts are never rewrapped; earlier versions stay decryptable until the key is destroyed. The platform trims no key version while a row of this service still carries it.
+6. Sealing and hashing run before the database transaction opens, and no call to OpenBao runs inside a transaction.
+7. A runtime failure of the library (the engine unreachable, a timeout, a refused policy, a protocol error, a misconfigured key, a cancelled call) answers `503 ENCRYPTION_UNAVAILABLE`. An absent tenant key counts `erasure_key_missing_total`, answers the same `503`, pages, and the runbook checks whether the tenant is departing before treating it as loss. A context mismatch and a damaged or tampered stored value answer the same `503` and are never repaired by a retry. An input the library refuses because the request's own value is invalid answers the route's validation error.
+8. The timeout of one OpenBao attempt is `ENCRYPTION_TRANSIT_TIMEOUT`, set to 2 s in this service, above the library's default of 1 s (override recorded in §8.1). `ENCRYPTION_TRANSIT_RETRIES` keeps the library's default of one retry.
+9. The restore epoch entry (§9.1) is read by the service from the key-value store itself and is independent of the library.
 
 ### 6.3 Mesh and network
 
@@ -614,7 +623,7 @@ Egress, through a default-deny NetworkPolicy:
 | Destination | Reason |
 | :--- | :--- |
 | The database pooler; the database's direct address (migration Job only) | Reads, writes and migrations |
-| OpenBao | Transit encryption and HMAC, the key's latest version, the epoch entry at start |
+| OpenBao | Encryption and keyed hashing through the encryption library, a check of the key's configuration, the epoch entry at start |
 | The Tender Service (`tender-app`, `tender-service`) | The document-version read (contract §5.1) |
 | The Catalog | The department read for `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` |
 | Audit Log | The platform-audit delivery; the restore repair's read of a tenant's entries |
@@ -633,7 +642,7 @@ The principals come from chart values (`mesh.callers.gateway`, `mesh.callers.ten
 | `company-records` | Deployment, 2 to 6 replicas | The API under `cr_app`; the platform-events outbox relay under `cr_relay`, a second pool; the platform-audit delivery under `cr_audit_drainer`, a third | `company-records` |
 | `company-records-idempotency-prune` | CronJob, hourly | Claims expired `idempotency_key` rows through `claim_expired_idempotency_keys` and deletes them, 5,000 per run | `company-records`; `cr_job` |
 | `company-records-outbox-prune` | CronJob, daily 03:00 UTC | Deletes published `outbox_events` rows older than 8 days. The audit delivery deletes each entry once Audit Log has accepted it | `company-records`; `cr_relay` |
-| `company-records-contact-rehash` | CronJob, daily 04:00 UTC | Lists each tenant with the key versions present in its hashes through `claim_hash_key_versions`, reads each tenant key's latest version from OpenBao, and for each tenant behind it re-hashes each affected record (item 3); pushes `contact_hash_stale_tenants` (the tenants still behind after the run) | `company-records`; `cr_job` |
+| `company-records-contact-rehash` | CronJob, daily 04:00 UTC | Lists each tenant with the key versions present in its hashes through `claim_hash_key_versions`, reads each tenant key's latest version through the encryption library, and for each tenant behind it re-hashes each affected record (item 3); pushes `contact_hash_stale_tenants` (the tenants still behind after the run) | `company-records`; `cr_job` |
 | `company-records-restore-repair` | Job, run by the restore runbook only | Re-runs the tenant deletions and re-applies the contact erasures recorded after a restore point (§9.1 steps 4 and 5) | `company-records`; `cr_app`, with `SET LOCAL ROLE cr_tenant_delete` for a deletion |
 | `company-records-migrate` | Helm `pre-install` and `pre-upgrade` Job | The platform-events and platform-audit migrations, then the service's own, which add the tenant policies and grants of the library tables | `company-records-migrator`; `cr_migrator` |
 
@@ -650,7 +659,7 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 | Dependency | Failure | Behaviour |
 | :--- | :--- | :--- |
 | PostgreSQL | Down or a statement timeout (5 s) | `503 SERVICE_UNAVAILABLE`; readiness fails after 2 consecutive probe failures. |
-| OpenBao | Down or a timeout (`TRANSIT_TIMEOUT`, default 2 s), one retry | A read that would decrypt answers `503 ENCRYPTION_UNAVAILABLE`; a read that decrypts nothing (a list, a record for a member without contact rights) still answers. A write that encrypts, a match and a privacy request answer `503 ENCRYPTION_UNAVAILABLE`, and so does an edit, an archive or a restore of a client or a vendor that holds an encrypted object, because its answer shows the object. |
+| OpenBao | Down or a timeout (`ENCRYPTION_TRANSIT_TIMEOUT`, 2 s), one retry by the library | A read that would decrypt answers `503 ENCRYPTION_UNAVAILABLE`; a read that decrypts nothing (a list, a record for a member without contact rights) still answers. A write that encrypts, a match and a privacy request answer `503 ENCRYPTION_UNAVAILABLE`, and so does an edit, an archive or a restore of a client or a vendor that holds an encrypted object, because its answer shows the object. |
 | Tender Service document read | `503`, 1 s timeout, one retry | `503 DOCUMENT_CHECK_UNAVAILABLE`, nothing written. |
 | Tender Service document read | `401` or `403` | `503 DOCUMENT_CHECK_UNAVAILABLE`; counted on `peer_unmapped_errors_total`, which pages. |
 | Catalog | Down | Cached ids are served for 24 hours past expiry. With no id at all, a route that needs Tender/BD, Procurement or Contracts membership, to allow the call or to decide whether a client's or vendor's contacts are shown, answers `503 DEPARTMENTS_UNAVAILABLE`. A caller whose tenant role already decides it needs no department read. A list shows no contact and needs none. A code the Catalog no longer knows is counted on `catalog_code_missing_total`, which opens a ticket. |
@@ -661,7 +670,7 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 ### 7.4 Observability
 
 1. Logs, metrics and traces go through platform-gincommon. A log line carries the tenant, the route, the record id and the trace id, and never a contact, an address, a title, a summary or an answer text.
-2. Service metrics, prefixed `tender_management_company_records_`: `security_events_total{event}`, `peer_unmapped_errors_total{dependency,code}`, `erasure_key_missing_total`, `catalog_code_missing_total{code}`, `contact_hash_stale_tenants` (pushed by the re-hash job), `document_check_refusals_total{reason}`, `idempotency_outcomes_total{result}`, `job_items_total{result}` and the other job metrics of §7.1. The platform libraries export the HTTP, dependency, outbox and audit-delivery metrics.
+2. Service metrics, prefixed `tender_management_company_records_`: `security_events_total{event}`, `peer_unmapped_errors_total{dependency,code}`, `erasure_key_missing_total`, `catalog_code_missing_total{code}`, `contact_hash_stale_tenants` (pushed by the re-hash job), `document_check_refusals_total{reason}`, `idempotency_outcomes_total{result}`, `job_items_total{result}` and the other job metrics of §7.1. The platform libraries export the HTTP, dependency, outbox, audit-delivery and encryption metrics; the encryption library's calls to OpenBao appear as the dependency `openbao`.
 3. Objectives, over 30 days: availability 99.9 percent of user and mesh requests answer without a `5xx`; 99 percent of user reads answer within 300 ms; 99 percent of writes answer within 1 s, the document check included. The mesh records read and the deletion route are left out of the latency objectives.
 4. The alert rules are in `company_records_alerts.yaml`, tested by `company_records_alerts_test.yaml`:
 
@@ -696,7 +705,10 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 | `topologySpread` | Spread across availability zones | Zone, `maxSkew: 1` |
 | `port`, `metricsPort` | The application port, which also serves the probes, and the metrics port | `8080`, `9090` |
 | `database.urlFile`, `database.relayUrlFile`, `database.auditUrlFile`, `database.migrationUrlFile` | Mounted secret files: the pooler URLs of the API, relay and audit delivery pools, and the direct URL of the migration Job | Per environment |
-| `openbao.addr`, `openbao.authRole`, `transit.mount`, `transit.erasureKeyTemplate`, `epoch.kvPath` | OpenBao, its Kubernetes auth role, the tenant key name and the epoch entry | As the Tender Service; `company-records/restore-epoch` |
+| `openbao.addr`, `openbao.caFile`, `openbao.authRole` | `OPENBAO_ADDR`, `OPENBAO_CA_FILE`, `OPENBAO_AUTH_ROLE`: OpenBao, the CA that issued its certificate and the service's Kubernetes auth role | Per environment |
+| `transit.mount`, `transit.erasureKeyTemplate` | `TRANSIT_MOUNT`, `TRANSIT_ERASURE_KEY_TEMPLATE`: the transit mount and the tenant key name | As the Tender Service |
+| `transit.timeout`, `transit.retries` | `ENCRYPTION_TRANSIT_TIMEOUT`, `ENCRYPTION_TRANSIT_RETRIES`: one OpenBao attempt and the library's retries. The timeout is 2 s, an override of the library's default of 1 s, held until a load test at 1 s shows the default holds | `2s`, `1` |
+| `epoch.kvPath` | The restore epoch entry | `company-records/restore-epoch` |
 | `tender.baseUrl`, `catalog.baseUrl`, `auditLog.baseUrl`, `pushgateway.url`, `otel.endpoint` | Peer addresses | Per environment |
 | `events.topicArn` | `companyrecords.events` | Per environment |
 | `freshAuthMaxAgeSeconds` | `FRESH_AUTH_MAX_AGE_SECONDS` | `900` |
@@ -711,7 +723,7 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 | Liveness | `/healthz`, which checks no dependency | Every 10 s, 3 failures |
 | Readiness | `/readyz`, one `SELECT 1` on the API pool within 1 s; OpenBao, the Catalog and the Tender Service are reported but never gate it | Every 5 s, 2 failures |
 
-2. At start the service checks the pool roles (§6.1 item 4), reads the epoch entry from OpenBao and refuses to start while `service_state.restore_epoch` is below it or the entry is missing.
+2. At start the service checks the pool roles (§6.1 item 4), checks through the encryption library that the transit key configuration is valid, reads the epoch entry from OpenBao and refuses to start while `service_state.restore_epoch` is below it or the entry is missing or while the key configuration check fails. The readiness probe additionally runs the library's reachability check and reports its result without gating readiness.
 3. On the termination signal a pod fails readiness, waits 5 seconds, stops the relay and audit delivery from claiming, drains in-flight requests within `SHUTDOWN_GRACE` and exits.
 4. The migration Job connects directly, bypassing the pooler, sets `lock_timeout` to 5 seconds, builds an index on a populated table with `CREATE INDEX CONCURRENTLY`, and changes a column by expand and contract over two releases (Tender HLD §19.3). Migrations are numbered up/down pairs and idempotent. A failed Job stops the rollout.
 5. Configuration arrives as environment variables through the chart; secrets arrive as mounted files.
@@ -725,7 +737,7 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 2. Restore the database to the chosen point.
 3. Read the OpenBao entry `company-records/restore-epoch`, the highest epoch ever published. Write one above it to the entry first, then set `service_state.restore_epoch` to the new value under `cr_operator`.
 4. Run the `company-records-restore-repair` Job, which re-runs every tenant deletion recorded after the restore point: the Tender Service's destruction register and the `tenant.records_deleted` audit entries name the tenants. Each re-run records the tenant's closure again and deletes the tenant's rows and unpublished outbox rows (§2.7). It writes the audit entry only when Audit Log does not hold one for the tenant.
-5. The same Job re-applies, for every tenant that is not closed, each contact erasure recorded after the restore point: it reads the tenant's `privacy.contact_erasure` audit entries from Audit Log and runs each erasure by its stored keyed hash, under the service's transit policy. A re-applied erasure raises the `record_version`, enqueues the change event and writes the record's own audit entry, as the first one did. It writes no new `privacy.contact_erasure` entry.
+5. The same Job re-applies, for every tenant that is not closed, each contact erasure recorded after the restore point: it reads the tenant's `privacy.contact_erasure` audit entries from Audit Log and runs each erasure by its stored keyed hash, under the service's OpenBao role. A re-applied erasure raises the `record_version`, enqueues the change event and writes the record's own audit entry, as the first one did. It writes no new `privacy.contact_erasure` entry.
 6. Resume the Deployment and the CronJobs. Every event and records-read page now carries the new epoch. The Tender Service's consumer sees the higher epoch on the next event and resynchronises the tenant's copy (contract §3.1, §4.3).
 7. Other changes made after the restore point are lost. The runbook lists them from the audit entries after the restore point, by record and action, and the Tenant Admins re-enter them.
 
@@ -787,8 +799,8 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 | S1-1 | Domain and schema scope | Records only; records with audit and outbox; records with the API | The three records, their states and tables, the contacts, `record_version`, `restore_epoch`, the outbox and the audit trail | The epoch and the audit trail shape the tables, so they are settled with them. Routes and events wait for stage 2. |
 | S1-2 | Where the LLD lives | Beside the Tender docs; a folder per service | The stage drafts, DBML and specs in `Tender/company_records/` of the design repo, grouped with the Tender documents; the assembled LLD there too, mirrored to tender-hld-docs | Every service of the Tender subsystem is designed in one place. |
 | S1-3 | Library storage | One table of versions, as 0.1; an item table and a version table | `library_item` and `library_item_version` | The item holds what never changes and the unique source content version that makes a repeated promotion find its item. A list of items reads one row each. |
-| S1-4 | Contact lookup | Batch decryption, as 0.1; contacts in clear; a keyed hash | `contact_lookup` holds an HMAC of each lower-cased contact email of a client or a vendor, under the tenant's key | A client match is one indexed lookup with no decryption, and an erasure request finds a person among clients and vendors in one lookup. No address is stored in clear. |
-| S1-5 | Encryption key | The tenant's erasure key; a key of the service's own | The tenant's erasure key in the transit engine | Destroying it at departure makes this service's backups unreadable too, with one key per tenant to manage. The Tender Service's departure job keeps owning its destruction. |
+| S1-4 | Contact lookup | Batch decryption, as 0.1; contacts in clear; a keyed hash | `contact_lookup` holds a keyed hash, made by the encryption library, of each lower-cased contact email of a client or a vendor, under the tenant's key | A client match is one indexed lookup with no decryption, and an erasure request finds a person among clients and vendors in one lookup. No address is stored in clear. |
+| S1-5 | Encryption key | The tenant's erasure key; a key of the service's own | The tenant's erasure key (purpose `records`), used through the platform encryption library | Destroying it at departure makes this service's backups unreadable too, with one key per tenant to manage. The Tender Service's departure job keeps owning its destruction. |
 | S1-6 | Library text | All encrypted, as 0.1; title in clear, body encrypted; all in clear | Title in clear; summary and approved-answer text encrypted | Lists sort and search by title. Promoted text can carry names from a Section. |
 | S1-7 | Restore epoch | A one-row table raised by the runbook; a deployment value | `service_state.restore_epoch`; after a restore the runbook sets it to one above the highest epoch ever published, which it records outside the database | The value travels with the database, and an epoch already carried by events is never reused, even after a restore to a point before an earlier restore. |
 | S1-8 | Library title | On the item; on each version | On each version; a rename is a new version | A sealed citation keeps the title it cited. |
@@ -798,7 +810,7 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 | S1-12 | Expiry warning window | One fixed window, as rev 0.1; fixed per kind; a tenant setting | Fixed per kind: 90 days for a certificate or a financial statement, 60 days for every other kind | Business rule R22: certificates and financial statements take longer to renew. No setting to manage. |
 | S1-13 | Who maintains a library item | Any department approver; the owning department's approvers | An approver of the item's owning department, or the Tenant Admin | A department cannot change another department's material. |
 | S1-14 | Tenant deletion | Delete through the ordinary roles; a deletion role | The deletion route deletes under a role of its own, in a fixed order and in batches, with the tenant's unpublished outbox rows, and the version trigger admits a delete only under that role | Versions are otherwise immutable, the foreign keys restrict, and the contract promises no event after the deletion. |
-| S1-15 | Contact hash key version | Any key version; a pinned key version | The HMAC names the key version it was made under; a rotation is followed by a re-hash of every contact (Appendix A, S3-8) | A hash made under a new key version never equals one made under the old. |
+| S1-15 | Contact hash key version | Any key version; a pinned key version | The keyed hash names the key version it was made under; a rotation is followed by a re-hash of every contact (Appendix A, S3-8) | A hash made under a new key version never equals one made under the old. |
 | S1-16 | Client sector and region | On the Tender only; on the client with an override per Tender | Optional `sector` and `region` on the client, carried by its change event; a Tender that names none of its own takes the client's | Business Decision 4: both move to the client record once the client register ships. They stay text of 1 to 64 characters, as on the Tender, until the Domain Profile provides the lists. |
 | S1-17 | Writes of a departed tenant | Rely on the gateway; consume the departure event; a closure row | The deletion route first records a `tenant_closure` row, and every later insert or update of the tenant's records is refused | No record is created between the deletion and the destruction of the tenant's key. The service still consumes no event. |
 | S2-1 | API and events scope | Routes only; routes, events and specs | The user routes, the privacy routes, the four mesh routes of the contract, the three events, idempotency storage and both specs | A team building the service needs the whole surface in one place. |
@@ -827,9 +839,9 @@ The resolved ids of `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` are cached in pro
 | S3-5 | Where the highest published epoch is kept | An OpenBao key-value entry; the entry with a start-up check; the restore ticket | The OpenBao key-value entry `company-records/restore-epoch`, seeded at 1, written by the runbook before the database; the service refuses to start while `service_state.restore_epoch` is below it | The entry survives any database restore, and a forgotten runbook step stops the service instead of reusing an epoch. |
 | S3-6 | Workloads | API with the relay inside and CronJobs; an API and a worker | Deployment `company-records` serves the API and runs the outbox relay and the audit delivery, each under a role of its own; CronJobs run the jobs. A restore holds both at zero replicas or suspended | The service consumes no events, so it needs no consumer worker; holding the Deployment holds publishing. |
 | S3-7 | Database roles | One role; a role per workload | `cr_migrator`, `cr_app`, `cr_relay`, `cr_audit_drainer`, `cr_job`, `cr_system`, `cr_tenant_delete` and `cr_operator` | Each workload holds the least privilege it needs, and cross-tenant reads go through claim functions only. |
-| S3-8 | Contact re-hash after a key rotation | On a rotation event; a daily comparison | A daily job compares each tenant's latest transit key version with the versions in `contact_lookup` and re-hashes behind ones. Until it finishes, a match, an erasure and an access request hash under every key version present | The platform rotates keys without an event, and no lookup misses during the window. |
+| S3-8 | Contact re-hash after a key rotation | On a rotation event; a daily comparison | A daily job compares each tenant key's latest version, read through the encryption library, with the versions in `contact_lookup`, decrypts each affected record's contacts and re-hashes them at the latest version. Until it finishes, a match, an erasure and an access request hash under every key version present | The platform rotates keys without an event, and no lookup misses during the window. |
 | S3-9 | Erasure replay after a restore | A keyed hash in the audit entry; a manual re-filing | `privacy.contact_erasure` carries the keyed contact hash with its key version; the restore runbook re-applies each erasure recorded after the restore point | The hash cannot be reversed without the tenant key, is useless once the key is destroyed, and lets a restore honour every erasure. |
-| S3-10 | Error codes shared with the Tender Service | Service-specific codes; aligned codes | `ENCRYPTION_UNAVAILABLE` for the transit engine, as the Tender Service; `DOCUMENT_CHECK_UNAVAILABLE` for the document read, the code HLD §17.3 names | One code per failure across the subsystem. |
+| S3-10 | Error codes shared with the Tender Service | Service-specific codes; aligned codes | `ENCRYPTION_UNAVAILABLE` for every runtime failure of the encryption library, as the Tender Service; `DOCUMENT_CHECK_UNAVAILABLE` for the document read, the code HLD §17.3 names | One code per failure across the subsystem. |
 | S3-11 | Tenant deletion size | One transaction; batches | Batches of 1,000 rows per table in the stage 1 order, each in its own transaction, within an 8 s route budget; a repeat resumes | The route answers inside the Tender Service's 10 s call timeout, so two deletions never run at once, and a partial run leaves no row that references a deleted one. |
 
 ### A.1 Changes from Tender LLD 0.1
@@ -855,15 +867,16 @@ Changed from 0.1 in the API:
 | B1 | IAM (Audit Log) | Registration of this service's audit entry types: the trade, client, vendor, library, privacy and tenant actions, each under `company_records.` (Tender HLD TND-Q62) | Audit Log accepts them under `security_3y`; until then platform-audit keeps the entries pending | §2.6 |
 | B2 | Platform | ~~The platform-audit metric of the oldest undelivered entry~~ RESOLVED (rev 0.2: platform-audit 0.1.2 exports `platform_audit_oldest_pending_age_seconds`) | | §7.4 |
 | B3 | Platform (passed on by IAM) | The gateway marks the two privacy routes for fresh authentication and injects `x-auth-time` (as the Tender Service's open item B2) | The gateway does both | §4.1, §4.9 |
-| B4 | Platform | The OpenBao policy for `company-records` (encrypt, decrypt, HMAC and read of the latest version on the tenant keys, read of the epoch entry), its Kubernetes auth role, and the key-value entry `company-records/restore-epoch` seeded at 1 with its operator policy | Provisioned before the first deployment | §6.2, §8.1, §9.1 |
+| B4 | Platform | The OpenBao role for `company-records` (encrypt, decrypt, HMAC and read of the key on the tenant keys, token renewal, read of the epoch entry), its Kubernetes auth role, and the key-value entry `company-records/restore-epoch` seeded at 1 with its operator policy | Provisioned before the first deployment | §6.2, §8.1, §9.1 |
 | B5 | Platform, Catalog | Admission of `company-records` to the Catalog's department read; the SNS topic `companyrecords.events` with its subscription `companyrecords-tender-q` | Provisioned before the first deployment | §6.3, §5.1 |
 | B6 | Tender Service | Admission of `company-records` to the Tender Service's document-version read, and the `PackagingRules` schema this service validates client rules against | The Tender Service admits it (Tender LLD §16.19) and keeps `PackagingRules` additive | §2.1, §4.5 |
 | B7 | IAM (Audit Log) | Admission of `company-records` to Audit Log's read of a tenant's entries by entry type and start time, which the Tender Service's restore already uses, for the restore repair | Audit Log admits it | §6.3, §9.1 |
 | B8 | Domain Profile | The lists of sectors and regions a client's values come from (business Decision 4) | Free text of 1 to 64 characters until the lists exist | §2.1 |
+| B9 | Company Records | Whether a client match confirms the contact by decrypting each matched client, or decides by the contact hash alone | The hash alone: it is rewritten in the transaction that changes the contacts, and a match then costs no call to OpenBao | §4.10 |
 
 ## Revision history
 
 | Version | Date | Change |
 | :--- | :--- | :--- |
 | 0.1 | 3 December 2026 | First version, assembled from three staged design passes (domain and schema; API and events; operations), each audited and rechecked after its fixes. Follows Tender HLD v0.15 and the Tender–Company Records contract v0.5. |
-| 0.2 | 17 December 2026 | The business's answers: vendor trades come from a list the tenant keeps (§2.8, §3.9, §4.7), the expiry list looks 90 days ahead for certificates and financial statements (§2.4), the Contracts department sees client contacts (§4.6), and a client has an optional sector and region (§2.1, §3.2). A deleted tenant stays closed to writes (§2.7, §3.10, §9.2). Audit entries follow platform-audit 0.1.2: a tenant policy on its table, a delivery role of its own, entry types under `company_records.`, and no clean-up of delivered entries (§2.6, §6.1, §7.1). Follows Tender HLD v0.23 and contract v0.6. |
+| 0.2 | 17 December 2026 | The business's answers: vendor trades come from a list the tenant keeps (§2.8, §3.9, §4.7), the expiry list looks 90 days ahead for certificates and financial statements (§2.4), the Contracts department sees client contacts (§4.6), and a client has an optional sector and region (§2.1, §3.2). A deleted tenant stays closed to writes (§2.7, §3.10, §9.2). Audit entries follow platform-audit 0.1.2: a tenant policy on its table, a delivery role of its own, entry types under `company_records.`, and no clean-up of delivered entries (§2.6, §6.1, §7.1). Encryption and keyed hashing use the platform encryption library under the tenant's erasure key, with a binding context per tenant, table and row, an OpenBao timeout of 2 s set through the library's timeout setting, and the 503 answer for every runtime failure of the library (§6.2, §7.3, §8.1). The library write routes all use a leased idempotency key, retire and restore included (§4.3). A contact erasure changes each record in a transaction of its own and can answer `409 OPTIMISTIC_LOCK_CONFLICT` (§2.3, §4.9). The promotion route's statuses, replay and body errors, and the client match by hash alone, are stated (§4.10). Follows Tender HLD v0.23 and contract v0.6. |

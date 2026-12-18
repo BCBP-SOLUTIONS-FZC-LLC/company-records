@@ -1891,7 +1891,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: TENANT_CLOSED
+          description: OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
           content:
             application/problem+json:
               schema:
@@ -2981,6 +2981,7 @@ components:
       properties:
         expected_version_no:
           type: integer
+          format: int64
           minimum: 1
           description: The current version number read.
         title:
@@ -3021,6 +3022,7 @@ components:
       properties:
         expected_version_no:
           type: integer
+          format: int64
           minimum: 1
           description: The current version number read.
       required:
