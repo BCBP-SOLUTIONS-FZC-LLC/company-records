@@ -9,7 +9,45 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const claimHashKeyVersions = `-- name: ClaimHashKeyVersions :many
+SELECT tenant_id::uuid AS tenant_id, key_versions::text[] AS key_versions
+FROM claim_hash_key_versions($1::uuid, $2::int)
+`
+
+type ClaimHashKeyVersionsParams struct {
+	After    pgtype.UUID `db:"after"`
+	PageSize int32       `db:"page_size"`
+}
+
+type ClaimHashKeyVersionsRow struct {
+	TenantID    uuid.UUID `db:"tenant_id"`
+	KeyVersions []string  `db:"key_versions"`
+}
+
+// The tenants after the given one that still hold hashes, with the key versions those carry (LLD §7.1 item 2). The claim
+// function reads across tenants and leaves a closed tenant out.
+func (q *Queries) ClaimHashKeyVersions(ctx context.Context, arg ClaimHashKeyVersionsParams) ([]ClaimHashKeyVersionsRow, error) {
+	rows, err := q.db.Query(ctx, claimHashKeyVersions, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimHashKeyVersionsRow{}
+	for rows.Next() {
+		var i ClaimHashKeyVersionsRow
+		if err := rows.Scan(&i.TenantID, &i.KeyVersions); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const contactKeyVersions = `-- name: ContactKeyVersions :many
 SELECT DISTINCT substring(email_hmac FROM '^v([0-9]+):')::int AS key_version
@@ -120,4 +158,144 @@ func (q *Queries) InsertContactLookup(ctx context.Context, arg InsertContactLook
 		arg.Hashes,
 	)
 	return err
+}
+
+const listStaleClients = `-- name: ListStaleClients :many
+SELECT c.id, c.record_version, c.protected
+FROM client c
+JOIN (
+  SELECT DISTINCT l.client_id
+  FROM contact_lookup l
+  WHERE l.tenant_id = $1 AND l.client_id IS NOT NULL AND NOT starts_with(l.email_hmac, $2::text)
+    AND ($3::uuid IS NULL OR l.client_id > $3::uuid)
+  ORDER BY l.client_id
+  LIMIT $4::int
+) s ON s.client_id = c.id
+WHERE c.tenant_id = $1
+ORDER BY c.id
+`
+
+type ListStaleClientsParams struct {
+	TenantID uuid.UUID   `db:"tenant_id"`
+	Prefix   string      `db:"prefix"`
+	After    pgtype.UUID `db:"after"`
+	PageSize int32       `db:"page_size"`
+}
+
+type ListStaleClientsRow struct {
+	ID            uuid.UUID   `db:"id"`
+	RecordVersion int64       `db:"record_version"`
+	Protected     pgtype.Text `db:"protected"`
+}
+
+// The clients above after that hold a hash whose prefix is not the current key version's (LLD §7.1 item 4).
+func (q *Queries) ListStaleClients(ctx context.Context, arg ListStaleClientsParams) ([]ListStaleClientsRow, error) {
+	rows, err := q.db.Query(ctx, listStaleClients,
+		arg.TenantID,
+		arg.Prefix,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStaleClientsRow{}
+	for rows.Next() {
+		var i ListStaleClientsRow
+		if err := rows.Scan(&i.ID, &i.RecordVersion, &i.Protected); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStaleVendors = `-- name: ListStaleVendors :many
+SELECT v.id, v.record_version, v.protected
+FROM vendor v
+JOIN (
+  SELECT DISTINCT l.vendor_id
+  FROM contact_lookup l
+  WHERE l.tenant_id = $1 AND l.vendor_id IS NOT NULL AND NOT starts_with(l.email_hmac, $2::text)
+    AND ($3::uuid IS NULL OR l.vendor_id > $3::uuid)
+  ORDER BY l.vendor_id
+  LIMIT $4::int
+) s ON s.vendor_id = v.id
+WHERE v.tenant_id = $1
+ORDER BY v.id
+`
+
+type ListStaleVendorsParams struct {
+	TenantID uuid.UUID   `db:"tenant_id"`
+	Prefix   string      `db:"prefix"`
+	After    pgtype.UUID `db:"after"`
+	PageSize int32       `db:"page_size"`
+}
+
+type ListStaleVendorsRow struct {
+	ID            uuid.UUID   `db:"id"`
+	RecordVersion int64       `db:"record_version"`
+	Protected     pgtype.Text `db:"protected"`
+}
+
+func (q *Queries) ListStaleVendors(ctx context.Context, arg ListStaleVendorsParams) ([]ListStaleVendorsRow, error) {
+	rows, err := q.db.Query(ctx, listStaleVendors,
+		arg.TenantID,
+		arg.Prefix,
+		arg.After,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStaleVendorsRow{}
+	for rows.Next() {
+		var i ListStaleVendorsRow
+		if err := rows.Scan(&i.ID, &i.RecordVersion, &i.Protected); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockClientVersion = `-- name: LockClientVersion :one
+SELECT record_version FROM client WHERE tenant_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockClientVersionParams struct {
+	TenantID uuid.UUID `db:"tenant_id"`
+	ID       uuid.UUID `db:"id"`
+}
+
+// The lock the re-hash holds while it replaces the client's hashes. It needs only the UPDATE grant on updated_at.
+func (q *Queries) LockClientVersion(ctx context.Context, arg LockClientVersionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockClientVersion, arg.TenantID, arg.ID)
+	var record_version int64
+	err := row.Scan(&record_version)
+	return record_version, err
+}
+
+const lockVendorVersion = `-- name: LockVendorVersion :one
+SELECT record_version FROM vendor WHERE tenant_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockVendorVersionParams struct {
+	TenantID uuid.UUID `db:"tenant_id"`
+	ID       uuid.UUID `db:"id"`
+}
+
+func (q *Queries) LockVendorVersion(ctx context.Context, arg LockVendorVersionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockVendorVersion, arg.TenantID, arg.ID)
+	var record_version int64
+	err := row.Scan(&record_version)
+	return record_version, err
 }
