@@ -38,6 +38,7 @@ Dependencies point inward: an adapter depends on ports and the domain, a service
 | `internal/core/domain/errcode` | The error catalogue of LLD §4.11 |
 | `internal/core/domain/access` | The caller's roles and department levels, and the rules over them |
 | `internal/core/service/write` | The keyed write runner of LLD §4.3: the idempotency claim, replay, takeover and refusal of a reused key |
+| `internal/core/domain/library`, `internal/core/service/library` | The content library of LLD §2.4 and §4.8: the item and version rules, the validity windows and the use cases, including the promotion rule the internal route calls. Retire and restore decrypt and re-seal under the new version id, so each calls the key service and holds an idempotency lease; the promotion calls no peer and records its key in its own transaction |
 | `internal/adapter/inbound/http` | The router, the identity middleware, problem responses (RFC 9457), probes and route registration. `NotBuilt` lists the operations of the spec not built yet |
 | `internal/adapter/outbound/postgres` | The pools with the start-up check of each pool's role, the transaction runner, the migration runner and the outbox enqueue |
 | `internal/adapter/outbound/transit` | The key service client: the tenant erasure key and the restore epoch entry |

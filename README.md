@@ -6,7 +6,7 @@ The Company Records Service holds a tenant's clients, vendors and company conten
 
 The skeleton is built: configuration, the schema and its roles, the idempotency store, the outbox relay, the audit delivery, the key service client, the Catalog and Tender Service clients, the HTTP router with its identity checks and problem responses, the three binaries, the chart and the CI.
 
-The client register, the trade list and the vendor register are built. The other operations of `api/openapi.yaml` are listed in `NotBuilt` in [internal/adapter/inbound/http/routes.go](internal/adapter/inbound/http/routes.go) and answer `404 ROUTE_NOT_FOUND` until their route is registered and leaves that list. The Hurl suite and Schemathesis read the list, so a route that leaves it comes under test without another edit.
+The client register, the trade list, the vendor register and the content library with its expiry work list are built. The other operations of `api/openapi.yaml` are listed in `NotBuilt` in [internal/adapter/inbound/http/routes.go](internal/adapter/inbound/http/routes.go) and answer `404 ROUTE_NOT_FOUND` until their route is registered and leaves that list. The Hurl suite and Schemathesis read the list, so a route that leaves it comes under test without another edit.
 
 Two workloads of the LLD have no command yet. The `jobs` binary runs `idempotency-prune` and `outbox-prune`; it has no `contact-rehash` or `restore-repair` command. The chart renders the contact re-hash CronJob suspended (`cronjobs.contact_rehash.suspend: true`) and renders the restore repair Job only when `restoreRepair.enabled` is true, which it is not by default. Enable them in a release that builds the commands.
 

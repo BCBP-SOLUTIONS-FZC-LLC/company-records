@@ -71,6 +71,47 @@ REASONS = {
         "Contact schema has no uniqueness across list items, so the code answers 400 VALIDATION_FAILED for a "
         "schema-valid body, as it does for a name of spaces only or of control characters (LLD §3.4)."
     ),
+    ("POST /api/v1/trades", "negative_data_rejection", "201"): (
+        "A trade name is trimmed before its length is checked (LLD §2.8 item 2), so a name of 100 characters with a "
+        "leading space or tab is created although the TradeCreate schema bounds the untrimmed string at 100."
+    ),
+    ("GET /api/v1/library/items", "positive_data_acceptance", "400"): (
+        "The cursor query parameter of the library item list is an opaque string in the spec with no pattern; the "
+        "code answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
+    ),
+    ("GET /api/v1/library/items/{item_id}/versions", "positive_data_acceptance", "400"): (
+        "The cursor query parameter of the version list is an opaque string in the spec with no pattern; the code "
+        "answers 400 INVALID_CURSOR for a string it did not issue or one issued for another item (LLD §4.4)."
+    ),
+    ("GET /api/v1/work-lists/library-expiry", "positive_data_acceptance", "400"): (
+        "The cursor query parameter of the expiry work list is an opaque string in the spec with no pattern; the "
+        "code answers 400 INVALID_CURSOR for a string it did not issue (LLD §4.4), which no schema can state."
+    ),
+    ("POST /api/v1/library/items", "positive_data_acceptance", "400"): (
+        "A library title with a control character or of spaces only is refused with 400 VALIDATION_FAILED (LLD §4.8, "
+        "§3.5); the LibraryItemCreate schema has no pattern for either."
+    ),
+    ("POST /api/v1/library/items", "positive_data_acceptance", "422"): (
+        "A client on an item that is not a standing qualification, a standing qualification without a client, an "
+        "answer text on another kind, and both or neither of valid_until and review_by are refused with 422 "
+        "LIBRARY_FIELD_INVALID or LIBRARY_VALIDITY_REQUIRED (LLD §2.4, §3.5); the LibraryItemCreate schema states "
+        "none of these rules."
+    ),
+    ("POST /api/v1/library/items/{item_id}/versions", "positive_data_acceptance", "400"): (
+        "The expected_version_no of a new version has no format in the spec, so a value above the largest 64-bit "
+        "integer is schema-valid; the code reads the number as a 64-bit integer and answers 400 VALIDATION_FAILED "
+        "(LLD §4.8). A title with a control character is refused the same way."
+    ),
+    ("POST /api/v1/library/items/{item_id}/retire", "positive_data_acceptance", "400"): (
+        "The expected_version_no of a retire request has no format in the spec, so a value above the largest 64-bit "
+        "integer is schema-valid; the code reads the number as a 64-bit integer and answers 400 VALIDATION_FAILED "
+        "(LLD §4.8)."
+    ),
+    ("POST /api/v1/library/items/{item_id}/restore", "positive_data_acceptance", "400"): (
+        "The expected_version_no of a restore request has no format in the spec, so a value above the largest 64-bit "
+        "integer is schema-valid; the code reads the number as a 64-bit integer and answers 400 VALIDATION_FAILED "
+        "(LLD §4.8)."
+    ),
 }
 
 

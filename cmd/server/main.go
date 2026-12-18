@@ -21,6 +21,7 @@ import (
 	pgclient "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/client"
 	pgcontact "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/contact"
 	pgidem "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/idempotency"
+	pglibrary "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/library"
 	pgstate "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/state"
 	pgtrade "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/trade"
 	pgvendor "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/vendors"
@@ -29,6 +30,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/config"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/clients"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/library"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/trades"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/vendors"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/write"
@@ -155,11 +157,15 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 		Run: runner, Store: pgtrade.NewStore(p.app), Epoch: pgstate.NewStore(p.app), Audit: audittrail.New(enq),
 		Departments: departments, Clock: clock,
 	})
+	documents := tender.NewDocuments(peer.New("tender-service", cfg.Peers["TENDER"].BaseURL, nil, withM), cfg.Peers["TENDER"].Timeout).WithMetrics(m)
 	vendorService := vendors.New(vendors.Deps{
 		Run: runner, Store: pgvendor.NewStore(p.app), Trades: pgtrade.NewStore(p.app), Contacts: pgcontact.NewStore(),
 		Epoch: pgstate.NewStore(p.app), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys,
-		Documents:   tender.NewDocuments(peer.New("tender-service", cfg.Peers["TENDER"].BaseURL, nil, withM), cfg.Peers["TENDER"].Timeout).WithMetrics(m),
-		Departments: departments, Clock: clock,
+		Documents: documents, Departments: departments, Clock: clock,
+	})
+	libraryService := library.New(library.Deps{
+		Run: runner, Store: pglibrary.NewStore(p.app), Clients: pgclient.NewStore(p.app), Epoch: pgstate.NewStore(p.app),
+		Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys, Documents: documents, Clock: clock,
 	})
 	router, err := httpadapter.NewRouter(httpadapter.Config{
 		Gin:             boot.GinConfig(cfg, log),
@@ -172,7 +178,7 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 			{Name: "catalog", Ping: httpadapter.PingFunc(peerProbe(catalogPeer))},
 			{Name: "tender", Ping: httpadapter.PingFunc(peerProbe(tenderPeer))},
 		},
-		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService, Trades: tradeService, Vendors: vendorService}),
+		Routes:          httpadapter.BuiltRoutes(httpadapter.Services{Clients: clientService, Trades: tradeService, Vendors: vendorService, Library: libraryService}),
 		FreshAuthMaxAge: cfg.Process.FreshAuthMaxAge,
 		Log:             log,
 		Metrics:         m,
