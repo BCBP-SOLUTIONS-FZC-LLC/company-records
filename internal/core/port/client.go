@@ -16,6 +16,9 @@ type ClientStore interface {
 	Get(ctx context.Context, tenantID, id uuid.UUID) (client.Client, error)
 	// Lock reads a client and holds its row until the transaction ends.
 	Lock(ctx context.Context, tenantID, id uuid.UUID) (client.Client, error)
+	// LockShared reads a client and holds a shared lock on its row until the transaction ends, so an archive waits for
+	// the write that names the client or the write sees the archive (LLD §2.5 item 7).
+	LockShared(ctx context.Context, tenantID, id uuid.UUID) (client.Client, error)
 	// Update writes every field of c, whose RecordVersion is the new one; it applies only to the row at the version before.
 	// A name another client holds answers CLIENT_NAME_TAKEN.
 	Update(ctx context.Context, c client.Client) error

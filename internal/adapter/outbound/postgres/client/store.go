@@ -63,6 +63,15 @@ func (s *Store) Lock(ctx context.Context, tenantID, id uuid.UUID) (client.Client
 	return of(row), failed("lock client", err)
 }
 
+func (s *Store) LockShared(ctx context.Context, tenantID, id uuid.UUID) (client.Client, error) {
+	tx, ok := postgres.TxFrom(ctx)
+	if !ok {
+		return client.Client{}, postgres.ErrNoTx
+	}
+	row, err := sqlcgen.New(tx).LockClientShared(ctx, sqlcgen.LockClientSharedParams{TenantID: tenantID, ID: id})
+	return of(row), failed("lock client", err)
+}
+
 func (s *Store) Update(ctx context.Context, c client.Client) error {
 	tx, ok := postgres.TxFrom(ctx)
 	if !ok {

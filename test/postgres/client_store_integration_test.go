@@ -109,10 +109,42 @@ func TestAMissingClientAndAnotherTenantsClientAnswerNotFound(t *testing.T) {
 	_, errOther := f.get(t, newID(), mine.ID)
 	errLock := f.in(t, f.tenant, func(ctx context.Context) error { _, err := f.store.Lock(ctx, f.tenant, newID()); return err })
 	errCross := f.in(t, f.tenant, func(ctx context.Context) error { _, err := f.store.Lock(ctx, newID(), mine.ID); return err })
+	errShared := f.in(t, f.tenant, func(ctx context.Context) error { _, err := f.store.LockShared(ctx, f.tenant, newID()); return err })
+	errSharedCross := f.in(t, f.tenant, func(ctx context.Context) error { _, err := f.store.LockShared(ctx, newID(), mine.ID); return err })
 
-	for _, err := range []error{errMissing, errOther, errLock, errCross} {
+	for _, err := range []error{errMissing, errOther, errLock, errCross, errShared, errSharedCross} {
 		assert.Equal(t, errcode.ClientNotFound, codeOf(t, err))
 	}
+}
+
+func TestASharedLockReadsTheClientAndMakesAnArchiveWaitForTheTransaction(t *testing.T) {
+	f := newClientFixture(t)
+	c := f.add(t, client.Client{Name: "Held"})
+	archived := make(chan error, 1)
+
+	err := f.in(t, f.tenant, func(ctx context.Context) error {
+		got, err := f.store.LockShared(ctx, f.tenant, c.ID)
+		require.NoError(t, err)
+		assert.Equal(t, c, got)
+		go func() {
+			next := c
+			next.ArchivedAt, next.RecordVersion = &vendorStamp, c.RecordVersion+1
+			archived <- f.in(t, f.tenant, func(ctx context.Context) error { return f.store.Update(ctx, next) })
+		}()
+		waitForBlockedBackend(t, "UPDATE client")
+		select {
+		case err := <-archived:
+			t.Errorf("the archive ran under a shared lock: %v", err)
+		default:
+		}
+		return nil
+	})
+
+	require.NoError(t, err)
+	require.NoError(t, <-archived)
+	got, err := f.get(t, f.tenant, c.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, got.ArchivedAt)
 }
 
 func TestANameIsUniqueIgnoringCaseInATenantAndFreeInAnother(t *testing.T) {
@@ -177,6 +209,8 @@ func TestAWriteOutsideATransactionIsRefused(t *testing.T) {
 	assert.ErrorIs(t, f.store.Update(ctx, c), postgres.ErrNoTx)
 	_, err := f.store.Lock(ctx, f.tenant, c.ID)
 	assert.ErrorIs(t, err, postgres.ErrNoTx)
+	_, err = f.store.LockShared(ctx, f.tenant, c.ID)
+	assert.ErrorIs(t, err, postgres.ErrNoTx)
 }
 
 func TestEveryClientStoreCallReportsADatabaseFailure(t *testing.T) {
@@ -188,9 +222,10 @@ func TestEveryClientStoreCallReportsADatabaseFailure(t *testing.T) {
 		errInsert := f.store.Insert(ctx, c)
 		_, errGet := f.store.Get(ctx, f.tenant, c.ID)
 		_, errLock := f.store.Lock(ctx, f.tenant, c.ID)
+		_, errShared := f.store.LockShared(ctx, f.tenant, c.ID)
 		errUpdate := f.store.Update(ctx, c)
 		_, errList := f.store.List(ctx, f.tenant, client.ListQuery{Limit: 1})
-		for name, e := range map[string]error{"insert": errInsert, "get": errGet, "lock": errLock, "update": errUpdate, "list": errList} {
+		for name, e := range map[string]error{"insert": errInsert, "get": errGet, "lock": errLock, "shared lock": errShared, "update": errUpdate, "list": errList} {
 			assert.Error(t, e, name)
 			_, coded := errcode.As(e)
 			assert.False(t, coded, name+" is no catalogue error")

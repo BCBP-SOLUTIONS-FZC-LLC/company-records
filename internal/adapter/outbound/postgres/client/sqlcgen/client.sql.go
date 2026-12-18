@@ -212,6 +212,39 @@ func (q *Queries) LockClient(ctx context.Context, arg LockClientParams) (Client,
 	return i, err
 }
 
+const lockClientShared = `-- name: LockClientShared :one
+SELECT id, tenant_id, name, kind, sector, region, portal_url, packaging_rules, archived_at, protected, record_version, created_at, updated_at
+FROM client
+WHERE tenant_id = $1 AND id = $2
+FOR SHARE
+`
+
+type LockClientSharedParams struct {
+	TenantID uuid.UUID `db:"tenant_id"`
+	ID       uuid.UUID `db:"id"`
+}
+
+func (q *Queries) LockClientShared(ctx context.Context, arg LockClientSharedParams) (Client, error) {
+	row := q.db.QueryRow(ctx, lockClientShared, arg.TenantID, arg.ID)
+	var i Client
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Kind,
+		&i.Sector,
+		&i.Region,
+		&i.PortalUrl,
+		&i.PackagingRules,
+		&i.ArchivedAt,
+		&i.Protected,
+		&i.RecordVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateClient = `-- name: UpdateClient :execrows
 UPDATE client
 SET name = $1, kind = $2, sector = $3, region = $4, portal_url = $5,

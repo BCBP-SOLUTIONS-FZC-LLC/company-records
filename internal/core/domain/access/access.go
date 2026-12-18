@@ -2,6 +2,9 @@
 package access
 
 import (
+	"bytes"
+	"slices"
+
 	"github.com/google/uuid"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/identity"
@@ -73,6 +76,23 @@ func ReadsVendorContactsByRole(id identity.Identity) bool { return id.IsTenantAd
 // ReadsVendorContacts: a Procurement user and a Tenant Admin read a vendor's contacts and notes (LLD §4.7 item 1).
 func (s SystemDepartments) ReadsVendorContacts(id identity.Identity) bool {
 	return ReadsVendorContactsByRole(id) || s.IsProcurement(id)
+}
+
+// MaintainsLibraryItem: an approver of the item's department or a Tenant Admin changes a library item (LLD §4.8).
+func MaintainsLibraryItem(id identity.Identity, dept uuid.UUID) bool {
+	return id.IsTenantAdmin() || IsDepartmentApprover(id, dept)
+}
+
+// ApproverDepartments are the departments the caller approves in, in id order.
+func ApproverDepartments(id identity.Identity) []uuid.UUID {
+	var out []uuid.UUID
+	for dept, level := range id.Departments {
+		if level == identity.LevelApprover {
+			out = append(out, dept)
+		}
+	}
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	return out
 }
 
 func IsTenderAdmin(id identity.Identity) bool { return id.IsTenderAdmin() }

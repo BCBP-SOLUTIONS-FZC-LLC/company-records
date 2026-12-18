@@ -19,6 +19,12 @@ FROM client
 WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id)
 FOR UPDATE;
 
+-- name: LockClientShared :one
+SELECT id, tenant_id, name, kind, sector, region, portal_url, packaging_rules, archived_at, protected, record_version, created_at, updated_at
+FROM client
+WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id)
+FOR SHARE;
+
 -- name: UpdateClient :execrows
 -- Applies only to the row at the version before the change.
 UPDATE client

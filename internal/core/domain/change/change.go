@@ -48,6 +48,11 @@ func Hash(v any) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// VersionMetadata is Metadata for a library version, which is named by its number.
+func (c Change) VersionMetadata(versionNo int64) map[string]any {
+	return map[string]any{"version_no": versionNo, "fields": slices.Clone(c.Fields), "hashes": c.Hashes}
+}
+
 // Metadata is the audit entry's own content besides its target and actor.
 func (c Change) Metadata(version int64) map[string]any {
 	return map[string]any{"record_version": version, "fields": slices.Clone(c.Fields), "hashes": c.Hashes}

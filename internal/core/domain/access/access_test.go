@@ -130,3 +130,26 @@ func TestAdminRoles(t *testing.T) {
 	assert.True(t, IsTenantAdmin(identity.Identity{Roles: []string{identity.RoleTenantOwner}}))
 	assert.False(t, IsTenantAdmin(identity.Identity{Roles: []string{identity.RoleTenderAdmin}}))
 }
+
+func TestLibraryItemIsMaintainedByAnApproverOfItsDepartmentAndTheTenantAdmin(t *testing.T) {
+	dept, other := uuid.New(), uuid.New()
+	at := func(d uuid.UUID, l identity.Level) identity.Identity {
+		return identity.Identity{Departments: map[uuid.UUID]identity.Level{d: l}}
+	}
+
+	assert.True(t, MaintainsLibraryItem(at(dept, identity.LevelApprover), dept))
+	assert.False(t, MaintainsLibraryItem(at(dept, identity.LevelReviewer), dept))
+	assert.False(t, MaintainsLibraryItem(at(other, identity.LevelApprover), dept))
+	assert.True(t, MaintainsLibraryItem(identity.Identity{Roles: []string{identity.RoleTenantOwner}}, dept))
+	assert.False(t, MaintainsLibraryItem(identity.Identity{Roles: []string{identity.RoleTenderAdmin}}, dept))
+}
+
+func TestApproverDepartmentsAreTheOnesTheCallerApprovesInInIDOrder(t *testing.T) {
+	low, high := uuid.MustParse("00000000-0000-7000-8000-000000000001"), uuid.MustParse("00000000-0000-7000-8000-000000000002")
+	id := identity.Identity{Departments: map[uuid.UUID]identity.Level{
+		high: identity.LevelApprover, low: identity.LevelApprover, uuid.New(): identity.LevelReviewer,
+	}}
+
+	assert.Equal(t, []uuid.UUID{low, high}, ApproverDepartments(id))
+	assert.Empty(t, ApproverDepartments(identity.Identity{}))
+}

@@ -101,6 +101,21 @@ func (mr *MockClientStoreMockRecorder) Lock(ctx, tenantID, id any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Lock", reflect.TypeOf((*MockClientStore)(nil).Lock), ctx, tenantID, id)
 }
 
+// LockShared mocks base method.
+func (m *MockClientStore) LockShared(ctx context.Context, tenantID, id uuid.UUID) (client.Client, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockShared", ctx, tenantID, id)
+	ret0, _ := ret[0].(client.Client)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LockShared indicates an expected call of LockShared.
+func (mr *MockClientStoreMockRecorder) LockShared(ctx, tenantID, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockShared", reflect.TypeOf((*MockClientStore)(nil).LockShared), ctx, tenantID, id)
+}
+
 // Update mocks base method.
 func (m *MockClientStore) Update(ctx context.Context, c client.Client) error {
 	m.ctrl.T.Helper()

@@ -31,6 +31,18 @@ func TestMetadataCopiesTheFieldsSoALaterNoteDoesNotChangeIt(t *testing.T) {
 	assert.Equal(t, c.Hashes, meta["hashes"])
 }
 
+func TestVersionMetadataNamesTheVersionNumberAndCopiesTheFields(t *testing.T) {
+	c := New()
+	c.Note("valid_until", "2031-01-01", true)
+	meta := c.VersionMetadata(3)
+	c.Fields[0] = "other"
+
+	assert.Equal(t, int64(3), meta["version_no"])
+	assert.NotContains(t, meta, "record_version")
+	assert.Equal(t, []string{"valid_until"}, meta["fields"])
+	assert.Equal(t, c.Hashes, meta["hashes"])
+}
+
 func TestEqualTextComparesAbsentAndSetValues(t *testing.T) {
 	assert.True(t, EqualText(nil, nil))
 	assert.False(t, EqualText(nil, text("a")))
