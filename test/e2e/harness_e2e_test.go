@@ -61,7 +61,7 @@ func writeSecrets() error {
 func baseEnv() map[string]string {
 	secret := func(name string) string { return filepath.Join(e2eSuite.secrets, name) }
 	return map[string]string{
-		"APP_ENV":                          "dev",
+		"APP_ENV":                          "local",
 		"SERVICE_NAME":                     "company-records",
 		"LOG_LEVEL":                        "info",
 		"OTEL_EXPORTER_OTLP_ENDPOINT":      "http://127.0.0.1:1",

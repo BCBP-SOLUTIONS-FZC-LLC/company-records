@@ -1,9 +1,9 @@
 {{- /*
 API Deployment company-records (LLD §7.1): user and mesh routes on the application port, metrics on the metrics port.
-It holds the API, relay and audit delivery credentials, one per pool (LLD §6.1).
+It holds the API, relay and audit delivery credentials, one per pool (LLD §6.1), and the certificate authority of OpenBao.
 */ -}}
 {{- $files := list }}
-{{- range $name := list "database" "relayDatabase" "auditDatabase" }}
+{{- range $name := list "database" "relayDatabase" "auditDatabase" "openbaoCa" }}
 {{- $files = append $files (include "cr.file" (dict "root" $ "name" $name) | fromYaml) }}
 {{- end }}
 apiVersion: apps/v1

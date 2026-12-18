@@ -4,7 +4,7 @@
 -include .env
 
 APP_NAME      ?= company-records
-APP_ENV       ?= dev
+APP_ENV       ?= local
 GO            ?= go
 BUILD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 

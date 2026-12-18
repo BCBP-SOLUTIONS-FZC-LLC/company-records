@@ -37,7 +37,7 @@ func TestServerAnswersProbesAndStopsOnTerm(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &ready))
 	assert.Equal(t, "ready", ready.Status)
 	assert.Equal(t, "ok", ready.Checks["database"])
-	assert.Equal(t, map[string]string{"openbao": "ok", "catalog": "ok", "tender": "ok"}, ready.Info)
+	assert.Equal(t, map[string]string{"openbao": "ok", "encryption": "ok", "catalog": "ok", "tender": "ok"}, ready.Info)
 
 	status, header, body := get(t, base+"/no-such-route")
 	assert.Equal(t, 404, status)

@@ -34,7 +34,7 @@ ready() { curl -fsS --max-time 2 "$(url)/readyz" >/dev/null 2>&1; }
 write_env() {
   local secrets="$DIR/secrets" wm="http://localhost:$WIREMOCK_PORT" floci="http://localhost:$FLOCI_PORT"
   cat > "$DIR/env" <<EOF
-APP_ENV=dev
+APP_ENV=local
 SERVICE_NAME=company-records
 OBSERVABILITY_DOMAIN=tender_management
 LOG_LEVEL=info

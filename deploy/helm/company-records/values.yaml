@@ -45,12 +45,19 @@ database:
   jobUrlFile: /var/run/secrets/company-records/job-database/url
   migrationUrlFile: /var/run/secrets/company-records/migration-database/url
 
+# The key service. The Kubernetes-auth role needs encrypt, decrypt, hmac, a read of the tenant keys and auth/token/renew-self
+# (LLD §6.2 item 3). caFile is the certificate authority of OpenBao, mounted from secrets.openbaoCa.
 openbao:
   addr: ""
   authRole: company-records
+  caFile: /var/run/secrets/company-records/openbao-ca/ca.crt
 transit:
   mount: transit
   erasureKeyTemplate: "tender-erasure-{tenant_id}"
+  # One OpenBao attempt, above the library's default of 1 s until a load test at 1 s shows the default holds, and the
+  # library's retries (LLD §6.2 item 8).
+  timeout: 2s
+  retries: 1
 epoch:
   kvPath: company-records/restore-epoch
 
@@ -81,6 +88,7 @@ secrets:
   auditDatabase: { secretName: company-records-db-audit }
   jobDatabase: { secretName: company-records-db-job }
   migrationDatabase: { secretName: company-records-db-migration }
+  openbaoCa: { secretName: company-records-openbao-ca }
 
 # Other variables of the binaries (internal/config). An empty value is left unset, so the binary's default applies or its
 # required-variable check stops it naming the variable. APP_ENV is required.
@@ -97,7 +105,6 @@ env:
   PG_LOCK_TIMEOUT: 2s
   TENDER_TIMEOUT: 1s
   CATALOG_TIMEOUT: 1s
-  TRANSIT_TIMEOUT: 2s
 
 # ServiceAccounts and their AWS role ARNs. company-records serves the API, the CronJobs and the restore repair Job;
 # company-records-migrator serves the migration Job. An empty roleArn renders no IRSA annotation.
