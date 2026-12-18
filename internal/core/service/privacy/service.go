@@ -85,7 +85,7 @@ func (s *Service) Erase(ctx context.Context, id identity.Identity, r Request) ([
 	if err := admit(id); err != nil {
 		return nil, err
 	}
-	hashes, refs, err := s.lookup(ctx, id.TenantID, r.Email)
+	hashes, refs, err := protect.Find(ctx, s.d.Finder, s.d.Crypto, id.TenantID, r.Email)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (s *Service) Access(ctx context.Context, id identity.Identity, r Request) (
 	if err := admit(id); err != nil {
 		return nil, err
 	}
-	_, refs, err := s.lookup(ctx, id.TenantID, r.Email)
+	_, refs, err := protect.Find(ctx, s.d.Finder, s.d.Crypto, id.TenantID, r.Email)
 	if err != nil {
 		return nil, err
 	}
@@ -139,28 +139,6 @@ func admit(id identity.Identity) error {
 		return errcode.New(errcode.RoleInsufficient, "Only a Tenant Admin makes a privacy request.")
 	}
 	return nil
-}
-
-// lookup hashes the address under each key version the lookup holds and reads the records that hold any of them
-// (LLD §2.3 item 3). The hashes are none when the lookup holds none.
-func (s *Service) lookup(ctx context.Context, tenantID uuid.UUID, email string) ([]string, []port.RecordRef, error) {
-	versions, err := s.d.Finder.KeyVersions(ctx, tenantID)
-	if err != nil {
-		return nil, nil, err
-	}
-	hashes := make([]string, 0, len(versions))
-	for _, v := range versions {
-		h, err := s.d.Crypto.Hash(ctx, tenantID, v, contact.NormalizeEmail(email))
-		if err != nil {
-			return nil, nil, err
-		}
-		hashes = append(hashes, h)
-	}
-	if len(hashes) == 0 {
-		return hashes, nil, nil
-	}
-	refs, err := s.d.Finder.Find(ctx, tenantID, hashes)
-	return hashes, refs, err
 }
 
 // metadata is what both requests say on the audit trail. It holds no address.

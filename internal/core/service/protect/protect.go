@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/contact"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/errcode"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 )
@@ -43,6 +44,28 @@ func Seal(ctx context.Context, crypto port.Encrypter, tenantID uuid.UUID, table 
 		out.Hashes = append(out.Hashes, h)
 	}
 	return out, nil
+}
+
+// Find hashes the address under each key version the tenant's lookup holds and reads the clients and vendors that hold
+// any of the hashes (LLD §2.3 item 3). The hashes are none when the lookup holds none.
+func Find(ctx context.Context, finder port.ContactFinder, crypto port.Encrypter, tenantID uuid.UUID, email string) ([]string, []port.RecordRef, error) {
+	versions, err := finder.KeyVersions(ctx, tenantID)
+	if err != nil {
+		return nil, nil, err
+	}
+	hashes := make([]string, 0, len(versions))
+	for _, v := range versions {
+		h, err := crypto.Hash(ctx, tenantID, v, contact.NormalizeEmail(email))
+		if err != nil {
+			return nil, nil, err
+		}
+		hashes = append(hashes, h)
+	}
+	if len(hashes) == 0 {
+		return hashes, nil, nil
+	}
+	refs, err := finder.Find(ctx, tenantID, hashes)
+	return hashes, refs, err
 }
 
 // Open decrypts the object of a row into dst. A row that holds none leaves dst as it is.

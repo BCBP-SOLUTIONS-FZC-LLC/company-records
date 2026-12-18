@@ -71,6 +71,61 @@ func TestSealAnswersTheFailureOfEachKeyServiceCall(t *testing.T) {
 	}
 }
 
+func TestFindHashesTheNormalisedAddressUnderEachKeyVersionAndReadsTheRecordsThatHoldAny(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	crypto, finder := mocks.NewMockEncrypter(ctrl), mocks.NewMockContactFinder(ctrl)
+	refs := []port.RecordRef{{Kind: port.KindClient, ID: row}}
+	finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return([]int{1, 3}, nil)
+	crypto.EXPECT().Hash(gomock.Any(), tenant, 1, "a@x.org").Return("v1:a", nil)
+	crypto.EXPECT().Hash(gomock.Any(), tenant, 3, "a@x.org").Return("v3:a", nil)
+	finder.EXPECT().Find(gomock.Any(), tenant, []string{"v1:a", "v3:a"}).Return(refs, nil)
+
+	hashes, got, err := Find(context.Background(), finder, crypto, tenant, " A@X.org ")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"v1:a", "v3:a"}, hashes)
+	assert.Equal(t, refs, got)
+}
+
+func TestFindOfALookupWithoutHashesReadsNothing(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	finder := mocks.NewMockContactFinder(ctrl)
+	finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return(nil, nil)
+
+	hashes, got, err := Find(context.Background(), finder, mocks.NewMockEncrypter(ctrl), tenant, "a@x.org")
+
+	require.NoError(t, err)
+	assert.Empty(t, hashes)
+	assert.Empty(t, got)
+}
+
+func TestFindAnswersTheFailureOfEachCall(t *testing.T) {
+	for name, arrange := range map[string]func(*mocks.MockContactFinder, *mocks.MockEncrypter){
+		"key versions": func(f *mocks.MockContactFinder, _ *mocks.MockEncrypter) {
+			f.EXPECT().KeyVersions(gomock.Any(), gomock.Any()).Return(nil, errBoom)
+		},
+		"hash": func(f *mocks.MockContactFinder, c *mocks.MockEncrypter) {
+			f.EXPECT().KeyVersions(gomock.Any(), gomock.Any()).Return([]int{1}, nil)
+			c.EXPECT().Hash(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("", errBoom)
+		},
+		"find": func(f *mocks.MockContactFinder, c *mocks.MockEncrypter) {
+			f.EXPECT().KeyVersions(gomock.Any(), gomock.Any()).Return([]int{1}, nil)
+			c.EXPECT().Hash(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("v1:a", nil)
+			f.EXPECT().Find(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errBoom)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			finder, crypto := mocks.NewMockContactFinder(ctrl), mocks.NewMockEncrypter(ctrl)
+			arrange(finder, crypto)
+
+			_, _, err := Find(context.Background(), finder, crypto, tenant, "a@x.org")
+
+			assert.ErrorIs(t, err, errBoom)
+		})
+	}
+}
+
 func TestOpenReadsTheObjectBoundToItsRowAndLeavesARowWithoutOneAsItWas(t *testing.T) {
 	crypto := mocks.NewMockEncrypter(gomock.NewController(t))
 	crypto.EXPECT().Decrypt(gomock.Any(), tenant, []port.Protected{{Table: "vendor", RowID: row, Ciphertext: "ct"}}).Return([][]byte{[]byte(`{"n":"x"}`)}, nil)
