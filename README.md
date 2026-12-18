@@ -59,7 +59,7 @@ Every variable is read in `internal/config` and listed with a local value in `.e
 | Telemetry | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACES_SAMPLER_ARG`, `PROMETHEUS_PUSHGATEWAY_URL` |
 | Database | `DATABASE_URL_FILE`, `OUTBOX_RELAY_DATABASE_URL_FILE`, `AUDIT_DATABASE_URL_FILE`, `JOB_DATABASE_URL_FILE`, `MIGRATION_DATABASE_URL_FILE`, `PG_BOUNCER_MODE` |
 | Events | `COMPANY_RECORDS_EVENTS_TOPIC_ARN`, `SCHEMA_REGISTRY_NAME`, `AWS_REGION` |
-| Key service | `OPENBAO_ADDR`, `OPENBAO_AUTH_ROLE`, `OPENBAO_TOKEN_FILE`, `TRANSIT_MOUNT`, `TRANSIT_ERASURE_KEY_TEMPLATE`, `OPENBAO_EPOCH_KV_MOUNT`, `OPENBAO_EPOCH_KV_PATH` |
+| Key service | `OPENBAO_ADDR`, `OPENBAO_CA_FILE`, `OPENBAO_AUTH_ROLE`, `OPENBAO_TOKEN_FILE`, `TRANSIT_MOUNT`, `TRANSIT_ERASURE_KEY_TEMPLATE`, `ENCRYPTION_TRANSIT_TIMEOUT`, `ENCRYPTION_TRANSIT_RETRIES`, `ENCRYPTION_PROBE_TENANT_ID`, `OPENBAO_EPOCH_KV_MOUNT`, `OPENBAO_EPOCH_KV_PATH`. The first nine are read by `platform-encryption`; a plain `OPENBAO_ADDR`, a missing `OPENBAO_CA_FILE` and `OPENBAO_TOKEN_FILE` are accepted only with `APP_ENV=local` |
 | Peers | `TENDER_BASE_URL`, `CATALOG_BASE_URL`, `AUDIT_LOG_BASE_URL` |
 | Mesh callers | `CALLER_GATEWAY`, `CALLER_TENDER_SERVICE`, `CALLER_TENDER_DEPARTURE`, `CALLER_METRICS_SCRAPER`, each a principal such as `cluster.local/ns/tender-app/sa/tender-service` |
 | Jobs | `JOB_INTERVAL_SECONDS`, `JOB_STALE_AFTER_SECONDS` |
@@ -68,7 +68,7 @@ The API needs the database, relay, audit, key service, peer and caller variables
 
 ## Local stack
 
-`docker-compose.yml` starts PostgreSQL (5443), PgBouncer (6443), Floci (4569, SNS, SQS and the Glue schema registry), OpenBao (8203, dev mode, with the transit engine and the restore epoch entry set by `openbao-init`) and the Pushgateway (9093). Floci's init hook creates the `companyrecords-events` topic and registers the event schemas. Every image is pinned by tag and digest in `.docker-digests`.
+`docker-compose.yml` starts PostgreSQL (5443), PgBouncer (6443), Floci (4569, SNS, SQS and the Glue schema registry), OpenBao (8203, dev mode, with the transit engine, a derived key for the local test tenant and the restore epoch entry set by `openbao-init`; run the service with `APP_ENV=local`) and the Pushgateway (9093). Floci's init hook creates the `companyrecords-events` topic and registers the event schemas. Every image is pinned by tag and digest in `.docker-digests`.
 
 ## Testing
 

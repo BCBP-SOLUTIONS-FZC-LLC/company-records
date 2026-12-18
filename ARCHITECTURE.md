@@ -45,7 +45,7 @@ Dependencies point inward: an adapter depends on ports and the domain, a service
 | `internal/adapter/inbound/http` | The router, the identity middleware, problem responses (RFC 9457), probes and route registration. The internal chain marks a request as a mesh call, so a body error answers 422 there and 400 on a user route. `NotBuilt` lists the operations of the spec not built yet, and is empty |
 | `internal/adapter/outbound/postgres` | The pools with the start-up check of each pool's role, the transaction runner (with the repeatable-read snapshot of the records read), the migration runner and the outbox enqueue |
 | `internal/adapter/outbound/postgres/tenant` | The tenant closure and the batch deletion under the deletion role. Its outbox deletes are the one hand-written write to the outbox tables, since platform-events has no purge of one tenant's rows |
-| `internal/adapter/outbound/transit` | The key service client: the tenant erasure key and the restore epoch entry |
+| `internal/adapter/outbound/transit` | The encryption port over `platform-encryption`: sealing, opening, the keyed contact hash and the latest key version under the tenant erasure key, with the mapping of a library failure to `503 ENCRYPTION_UNAVAILABLE`. `epoch.go` reads the restore epoch entry with its own OpenBao login, because the library has no key-value read |
 | `internal/adapter/outbound/audittrail` | The audit entries, built with platform-audit and written in the caller's transaction |
 | `cmd/internal/boot`, `cmd/internal/lifecycle` | Start-up, telemetry and the drain-then-stop shutdown |
 
