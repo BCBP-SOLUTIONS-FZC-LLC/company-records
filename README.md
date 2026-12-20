@@ -8,7 +8,7 @@ The skeleton is built: configuration, the schema and its roles, the idempotency 
 
 Every operation of `api/openapi.yaml` is built: the client register, the trade list, the vendor register, the content library with its expiry work list, the two contact privacy routes and the four mesh operations of the Tender Service (promotion of an approved answer, client match, records read and tenant deletion). `NotBuilt` in [internal/adapter/inbound/http/routes.go](internal/adapter/inbound/http/routes.go) is empty. An operation added to the spec answers `404 ROUTE_NOT_FOUND` until its route is registered, and the parity test fails until it is routed or listed there. The Hurl suite and Schemathesis read the list, so a route comes under test without another edit.
 
-The `jobs` binary runs `idempotency-prune`, `outbox-prune` and `contact-rehash`. The restore repair of the LLD has no command: it waits for a read of Audit Log's tenant entries and of the Tender Service's destruction register (LLD Appendix B, B7 and B10). The chart renders its Job only when `restoreRepair.enabled` is true, which it is not by default, and the restore runbook does its steps 4 and 5 by hand.
+The `jobs` binary runs `idempotency-prune`, `outbox-prune` and `contact-rehash`. The restore repair of the LLD has no command: it waits for a read of Audit Log's tenant entries (LLD Appendix B, B7). The chart renders its Job only when `restoreRepair.enabled` is true, which it is not by default, and the restore runbook does its steps 4 and 5 by hand.
 
 ## Quick start
 
