@@ -3,10 +3,10 @@ module github.com/BCBP-SOLUTIONS-FZC-LLC/company-records
 go 1.27.5
 
 require (
-	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit v0.1.2
-	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption v0.1.1
+	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit v0.1.3
+	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption v0.3.0
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2 v2.5.0
-	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2 v2.11.1
+	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2 v2.12.0
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2 v2.2.1
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.30
@@ -292,13 +292,13 @@ require (
 	go.augendre.info/fatcontext v0.10.1 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.10.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
-	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
+	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.47.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
-	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
+	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
