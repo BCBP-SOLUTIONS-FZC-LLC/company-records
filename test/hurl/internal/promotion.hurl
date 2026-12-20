@@ -14,7 +14,7 @@ Idempotency-Key: {{key_one}}
 variable: tag={{newUuid}}
 variable: source_version={{newUuid}}
 variable: source_tender={{newUuid}}
-variable: dept={{newUuid}}
+variable: dept={{dept_promotion}}
 variable: requester={{newUuid}}
 variable: key_one={{newUuid}}
 {

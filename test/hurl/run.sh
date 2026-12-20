@@ -53,6 +53,15 @@ no_identity_status=$no_identity_status
 dept_bd=0198c0a2-0000-7000-8000-0000000000b1
 dept_procurement=0198c0a2-0000-7000-8000-0000000000b2
 dept_contracts=0198c0a2-0000-7000-8000-0000000000b3
+dept_access=0198c0a2-0000-7000-8000-0000000000c1
+dept_create=0198c0a2-0000-7000-8000-0000000000c2
+dept_expiry=0198c0a2-0000-7000-8000-0000000000c3
+dept_expiry_two=0198c0a2-0000-7000-8000-0000000000c4
+dept_list=0198c0a2-0000-7000-8000-0000000000c5
+dept_read=0198c0a2-0000-7000-8000-0000000000c6
+dept_retire=0198c0a2-0000-7000-8000-0000000000c7
+dept_versions=0198c0a2-0000-7000-8000-0000000000c8
+dept_promotion=0198c0a2-0000-7000-8000-0000000000c9
 xfcc_gateway=By=spiffe://cluster.local/ns/tender-app/sa/company-records;URI=spiffe://cluster.local/ns/gateway/sa/envoy-gateway
 xfcc_tender_service=By=spiffe://cluster.local/ns/tender-app/sa/company-records;URI=spiffe://cluster.local/ns/tender-app/sa/tender-service
 xfcc_tender_departure=By=spiffe://cluster.local/ns/tender-app/sa/company-records;URI=spiffe://cluster.local/ns/tender-app/sa/tender-departure

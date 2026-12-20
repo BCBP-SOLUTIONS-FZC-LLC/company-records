@@ -9,7 +9,7 @@ x-departments: {{dept}}:approver
 Idempotency-Key: {{newUuid}}
 [Options]
 variable: tag={{newUuid}}
-variable: dept={{newUuid}}
+variable: dept={{dept_retire}}
 {
   "kind": "approved_answer",
   "owning_department_id": "{{dept}}",

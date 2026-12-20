@@ -9,7 +9,7 @@ x-departments: {{dept}}:approver
 Idempotency-Key: {{newUuid}}
 [Options]
 variable: tag={{newUuid}}
-variable: dept={{newUuid}}
+variable: dept={{dept_access}}
 {"kind": "policy", "owning_department_id": "{{dept}}", "title": "Access {{tag}}", "summary": "Synthetic summary", "valid_until": "2100-01-01"}
 HTTP 201
 [Captures]

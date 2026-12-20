@@ -9,7 +9,7 @@ x-tenant-roles: tender_admin
 Idempotency-Key: {{newUuid}}
 [Options]
 variable: tag={{newUuid}}
-variable: dept={{newUuid}}
+variable: dept={{dept_list}}
 {"name": "Library List Client {{tag}}", "kind": "owner"}
 HTTP 201
 [Captures]

@@ -77,7 +77,7 @@ func newLibraryFixture(t *testing.T) *libraryFixture {
 	f.svc = libsvc.New(libsvc.Deps{
 		Run: runner, Store: pglibrary.NewStore(p), Clients: pgclient.NewStore(p), Epoch: faultyEpoch{pgstate.NewStore(p), f.faults},
 		Outbox: faultyOutbox{postgres.NewOutbox(), f.faults}, Audit: faultyAudit{audittrail.New(enq), f.faults}, Crypto: &testCrypto{},
-		Documents: f.docs, Clock: clock,
+		Documents: f.docs, Departments: &testDepartments{}, Clock: clock,
 	})
 	return f
 }

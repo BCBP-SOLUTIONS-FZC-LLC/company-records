@@ -28,15 +28,16 @@ import (
 const lease = 30 * time.Second
 
 type Deps struct {
-	Run       *write.Runner
-	Store     port.LibraryStore
-	Clients   port.ClientStore
-	Epoch     port.RestoreEpoch
-	Outbox    port.Outbox
-	Audit     port.AuditTrail
-	Crypto    port.Encrypter
-	Documents port.DocumentChecker
-	Clock     port.Clock
+	Run         *write.Runner
+	Store       port.LibraryStore
+	Clients     port.ClientStore
+	Epoch       port.RestoreEpoch
+	Outbox      port.Outbox
+	Audit       port.AuditTrail
+	Crypto      port.Encrypter
+	Documents   port.DocumentChecker
+	Departments port.Departments
+	Clock       port.Clock
 }
 
 type Service struct {
@@ -190,6 +191,14 @@ func (s *Service) Create(ctx context.Context, id identity.Identity, key write.Ke
 	d.Content.DocumentIDs = library.Unique(d.Content.DocumentIDs)
 	if err := library.CheckNew(d.Kind, d.ClientID, d.Content); err != nil {
 		return Result{}, err
+	}
+	known, err := s.d.Departments.Has(ctx, id.TenantID, d.DepartmentID)
+	if err != nil {
+		return Result{}, err
+	}
+	if !known {
+		// An item owned by no department would show on no department's expiry list (LLD §4.8 item 6).
+		return Result{}, errcode.New(errcode.DepartmentReferenceInvalid, "The owning department is not one of the tenant's departments.")
 	}
 	itemID, versionID, now := s.newID(), s.newID(), s.now()
 	v := library.Version{

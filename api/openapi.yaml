@@ -1412,8 +1412,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '422':
-          description: CLIENT_REFERENCE_INVALID, CLIENT_ARCHIVED, LIBRARY_VALIDITY_REQUIRED, LIBRARY_FIELD_INVALID,
-            DOCUMENT_REFERENCE_INVALID, IDEMPOTENCY_KEY_REUSED
+          description: CLIENT_REFERENCE_INVALID, CLIENT_ARCHIVED, DEPARTMENT_REFERENCE_INVALID, LIBRARY_VALIDITY_REQUIRED,
+            LIBRARY_FIELD_INVALID, DOCUMENT_REFERENCE_INVALID, IDEMPOTENCY_KEY_REUSED
           content:
             application/problem+json:
               schema:

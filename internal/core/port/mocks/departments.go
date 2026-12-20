@@ -42,6 +42,21 @@ func (m *MockDepartments) EXPECT() *MockDepartmentsMockRecorder {
 	return m.recorder
 }
 
+// Has mocks base method.
+func (m *MockDepartments) Has(ctx context.Context, tenantID, departmentID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Has", ctx, tenantID, departmentID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Has indicates an expected call of Has.
+func (mr *MockDepartmentsMockRecorder) Has(ctx, tenantID, departmentID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Has", reflect.TypeOf((*MockDepartments)(nil).Has), ctx, tenantID, departmentID)
+}
+
 // Resolve mocks base method.
 func (m *MockDepartments) Resolve(ctx context.Context, tenantID uuid.UUID) (access.SystemDepartments, error) {
 	m.ctrl.T.Helper()

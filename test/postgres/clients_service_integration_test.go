@@ -86,6 +86,11 @@ func (d *testDepartments) Resolve(context.Context, uuid.UUID) (access.SystemDepa
 	return d.sys, d.err
 }
 
+// Has knows every department: the database tests do not exercise the Catalog check.
+func (d *testDepartments) Has(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+	return d.err == nil, d.err
+}
+
 // pausedFirst holds the first call of a hook until the test lets it go.
 type pausedFirst struct {
 	reached, release chan struct{}

@@ -7,6 +7,7 @@ var (
 	ClientNameTaken             = register("CLIENT_NAME_TAKEN", 409, false)
 	ClientNotFound              = register("CLIENT_NOT_FOUND", 404, false)
 	ClientReferenceInvalid      = register("CLIENT_REFERENCE_INVALID", 422, false)
+	DepartmentReferenceInvalid  = register("DEPARTMENT_REFERENCE_INVALID", 422, false)
 	DepartmentsUnavailable      = register("DEPARTMENTS_UNAVAILABLE", 503, true)
 	DocumentCheckUnavailable    = register("DOCUMENT_CHECK_UNAVAILABLE", 503, true)
 	DocumentReferenceInvalid    = register("DOCUMENT_REFERENCE_INVALID", 422, false)

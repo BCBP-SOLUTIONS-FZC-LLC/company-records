@@ -8,7 +8,7 @@ x-departments: {{dept}}:approver
 Idempotency-Key: {{newUuid}}
 [Options]
 variable: tag={{newUuid}}
-variable: dept={{newUuid}}
+variable: dept={{dept_read}}
 {
   "kind": "financial_statement",
   "owning_department_id": "{{dept}}",

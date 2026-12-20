@@ -10,8 +10,8 @@ x-departments: {{dept}}:approver,{{dept_two}}:approver
 Idempotency-Key: {{newUuid}}
 [Options]
 variable: tag={{newUuid}}
-variable: dept={{newUuid}}
-variable: dept_two={{newUuid}}
+variable: dept={{dept_expiry}}
+variable: dept_two={{dept_expiry_two}}
 {"kind": "policy", "owning_department_id": "{{dept}}", "title": "Expiry {{tag}} Later", "summary": "Expiry summary {{tag}}", "valid_until": "2001-03-03"}
 HTTP 201
 [Captures]

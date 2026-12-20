@@ -27,7 +27,7 @@ func TestCodes_HaveTheStatusOfTheCatalogue(t *testing.T) {
 		LibraryItemRetired: 409, LibraryItemNotRetired: 409, DocumentReferenceInvalid: 422,
 		DocumentCheckUnavailable: 503, OptimisticLockConflict: 409, IdempotencyKeyInFlight: 409,
 		IdempotencyKeyReused: 422, FreshAuthenticationRequired: 401, ValidationFailed: 400,
-		UnsupportedMediaType: 415, EncryptionUnavailable: 503, DepartmentsUnavailable: 503,
+		UnsupportedMediaType: 415, EncryptionUnavailable: 503, DepartmentsUnavailable: 503, DepartmentReferenceInvalid: 422,
 		ServiceUnavailable: 503, InternalError: 500, InvalidCursor: 400, IdentityMissing: 401,
 		RoleInsufficient: 403, CallerNotAdmitted: 403, TenantPathMismatch: 403,
 	}

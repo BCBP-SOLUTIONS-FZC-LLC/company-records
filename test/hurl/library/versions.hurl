@@ -10,7 +10,7 @@ x-departments: {{dept}}:approver
 Idempotency-Key: {{newUuid}}
 [Options]
 variable: tag={{newUuid}}
-variable: dept={{newUuid}}
+variable: dept={{dept_versions}}
 {
   "kind": "policy",
   "owning_department_id": "{{dept}}",

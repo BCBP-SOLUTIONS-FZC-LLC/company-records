@@ -11,7 +11,16 @@
             { "id": "0198c0a2-0000-7000-8000-0000000000b1", "code": "TENDER_BD" },
             { "id": "0198c0a2-0000-7000-8000-0000000000b2", "code": "PROCUREMENT" },
             { "id": "0198c0a2-0000-7000-8000-0000000000b3", "code": "CONTRACTS" },
-            { "id": "0198c0a2-5b1e-7c3d-8a11-2f4e6d9b7a10", "code": "ENGINEERING" }
+            { "id": "0198c0a2-5b1e-7c3d-8a11-2f4e6d9b7a10", "code": "ENGINEERING" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000c1", "code": "LIBRARY_ACCESS" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000c2", "code": "LIBRARY_CREATE" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000c3", "code": "LIBRARY_EXPIRY" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000c4", "code": "LIBRARY_EXPIRY_TWO" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000c5", "code": "LIBRARY_LIST" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000c6", "code": "LIBRARY_READ" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000c7", "code": "LIBRARY_RETIRE" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000c8", "code": "LIBRARY_VERSIONS" },
+            { "id": "0198c0a2-0000-7000-8000-0000000000c9", "code": "LIBRARY_PROMOTION" }
           ]
         }
       }

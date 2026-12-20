@@ -17,6 +17,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/eventbus"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/access"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/client"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/errcode"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/idempotency"
@@ -110,8 +111,29 @@ func (c *fakeCrypto) LatestKeyVersion(context.Context, uuid.UUID) (int, error) {
 	return 0, nil
 }
 
+// fakeDepartments knows every department unless told otherwise, and counts its calls.
+type fakeDepartments struct {
+	f       *fix
+	unknown bool
+	err     error
+	asked   []uuid.UUID
+}
+
+func (d *fakeDepartments) Resolve(context.Context, uuid.UUID) (access.SystemDepartments, error) {
+	d.f.t.Error("the library resolves no system department")
+	return access.SystemDepartments{}, nil
+}
+
+func (d *fakeDepartments) Has(_ context.Context, tenantID, departmentID uuid.UUID) (bool, error) {
+	assert.Zero(d.f.t, d.f.inTx, "the Catalog is read inside a transaction")
+	assert.Equal(d.f.t, tenant, tenantID)
+	d.asked = append(d.asked, departmentID)
+	return !d.unknown, d.err
+}
+
 type fix struct {
 	t       *testing.T
+	depts   *fakeDepartments
 	order   []string
 	inTx    int
 	ids     []uuid.UUID
@@ -138,9 +160,10 @@ func newFix(t *testing.T) *fix {
 		audit: mocks.NewMockAuditTrail(ctrl), docs: mocks.NewMockDocumentChecker(ctrl), ids: []uuid.UUID{itemID, versionID},
 	}
 	f.crypto = &fakeCrypto{f: f}
+	f.depts = &fakeDepartments{f: f}
 	f.svc = New(Deps{
 		Run: write.NewRunner(f.tx, f.keys, fixedClock{}), Store: f.store, Clients: f.clients, Epoch: f.epoch, Outbox: f.outbox,
-		Audit: f.audit, Crypto: f.crypto, Documents: f.docs, Clock: fixedClock{},
+		Audit: f.audit, Crypto: f.crypto, Documents: f.docs, Departments: f.depts, Clock: fixedClock{},
 	})
 	f.svc.newID = func() uuid.UUID {
 		id := f.ids[0]
@@ -672,6 +695,36 @@ func TestCreateRefusesBeforeAnyCall(t *testing.T) {
 			assert.Empty(t, f.order)
 		})
 	}
+}
+
+func TestCreateRefusesAnOwningDepartmentTheCatalogDoesNotKnowBeforeAnyWrite(t *testing.T) {
+	f := newFix(t)
+	f.depts.unknown = true
+
+	_, err := f.svc.Create(context.Background(), approverA, key, draft())
+
+	assert.Equal(t, "DEPARTMENT_REFERENCE_INVALID", codeOf(t, err))
+	assert.Equal(t, []uuid.UUID{draft().DepartmentID}, f.depts.asked)
+	assert.Empty(t, f.order)
+}
+
+func TestCreatePassesACatalogOutageBeforeAnyWrite(t *testing.T) {
+	f := newFix(t)
+	f.depts.err = errcode.New(errcode.DepartmentsUnavailable, "")
+
+	_, err := f.svc.Create(context.Background(), approverA, key, draft())
+
+	assert.Equal(t, "DEPARTMENTS_UNAVAILABLE", codeOf(t, err))
+	assert.Empty(t, f.order)
+}
+
+func TestCreateAsksTheCatalogOnlyAfterTheCallerAndTheContentPass(t *testing.T) {
+	f := newFix(t)
+
+	_, err := f.svc.Create(context.Background(), reviewerA, key, draft())
+
+	assert.Equal(t, "ROLE_INSUFFICIENT", codeOf(t, err))
+	assert.Empty(t, f.depts.asked)
 }
 
 func standing(d *Draft) {

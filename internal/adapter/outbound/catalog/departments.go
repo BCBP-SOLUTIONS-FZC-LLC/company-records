@@ -37,6 +37,7 @@ type Departments struct {
 
 type entry struct {
 	ids       access.SystemDepartments
+	known     map[uuid.UUID]struct{}
 	fetchedAt time.Time
 }
 
@@ -58,22 +59,37 @@ func (d *Departments) cached(tenantID uuid.UUID) (entry, bool) {
 }
 
 func (d *Departments) Resolve(ctx context.Context, tenantID uuid.UUID) (access.SystemDepartments, error) {
+	e, err := d.load(ctx, tenantID)
+	return e.ids, err
+}
+
+func (d *Departments) Has(ctx context.Context, tenantID, departmentID uuid.UUID) (bool, error) {
+	e, err := d.load(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	_, ok := e.known[departmentID]
+	return ok, nil
+}
+
+func (d *Departments) load(ctx context.Context, tenantID uuid.UUID) (entry, error) {
 	now := d.now()
 	cached, ok := d.cached(tenantID)
 	if ok && now.Sub(cached.fetchedAt) < Fresh {
-		return cached.ids, nil
+		return cached, nil
 	}
-	ids, err := d.fetch(ctx, tenantID)
+	fetched, err := d.fetch(ctx, tenantID)
 	if err == nil {
+		fetched.fetchedAt = now
 		d.mu.Lock()
-		d.cache[tenantID] = entry{ids: ids, fetchedAt: now}
+		d.cache[tenantID] = fetched
 		d.mu.Unlock()
-		return ids, nil
+		return fetched, nil
 	}
 	if ok && now.Sub(cached.fetchedAt) < Fresh+Stale {
-		return cached.ids, nil
+		return cached, nil
 	}
-	return access.SystemDepartments{}, d.failure(err)
+	return entry{}, d.failure(err)
 }
 
 // failure answers a failed read. A refusal is no outage: no mapping covers it, so it answers 500 INTERNAL_ERROR and
@@ -86,7 +102,7 @@ func (d *Departments) failure(err error) error {
 	return errcode.Wrap(errcode.DepartmentsUnavailable, "", err)
 }
 
-func (d *Departments) fetch(ctx context.Context, tenantID uuid.UUID) (access.SystemDepartments, error) {
+func (d *Departments) fetch(ctx context.Context, tenantID uuid.UUID) (entry, error) {
 	var resp struct {
 		Departments []struct {
 			ID   uuid.UUID `json:"id"`
@@ -98,10 +114,12 @@ func (d *Departments) fetch(ctx context.Context, tenantID uuid.UUID) (access.Sys
 		Timeout: d.timeout, Retries: 1, Response: &resp,
 	})
 	if err != nil {
-		return access.SystemDepartments{}, err
+		return entry{}, err
 	}
 	var ids access.SystemDepartments
+	known := make(map[uuid.UUID]struct{}, len(resp.Departments))
 	for _, it := range resp.Departments {
+		known[it.ID] = struct{}{}
 		switch it.Code {
 		case access.CodeTenderBD:
 			ids.TenderBD = it.ID
@@ -116,5 +134,5 @@ func (d *Departments) fetch(ctx context.Context, tenantID uuid.UUID) (access.Sys
 			d.metrics.CatalogCodeMissing(code)
 		}
 	}
-	return ids, nil
+	return entry{ids: ids, known: known}, nil
 }

@@ -100,6 +100,42 @@ func TestResolveCountsARefusalThatIsNotMapped(t *testing.T) {
 	assert.Equal(t, errcode.InternalError, e.Code, "a refusal is no outage")
 }
 
+func TestHasAnswersFromTheSameCachedReadAsResolve(t *testing.T) {
+	finance := uuid.New()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte(`{"departments":[{"id":"` + finance.String() + `","code":"FINANCE"}]}`))
+	}))
+	defer srv.Close()
+	d := NewDepartments(peer.New("catalog", srv.URL, nil), time.Second)
+	tenant, ctx := uuid.New(), context.Background()
+
+	known, err := d.Has(ctx, tenant, finance)
+	require.NoError(t, err)
+	assert.True(t, known, "any department of the tenant counts, not only the three system ones")
+
+	known, err = d.Has(ctx, tenant, uuid.New())
+	require.NoError(t, err)
+	assert.False(t, known)
+
+	_, err = d.Resolve(ctx, tenant)
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), calls.Load(), "one read serves both")
+}
+
+func TestHasWithTheCatalogDownAndNothingCachedIsUnavailable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer srv.Close()
+	d := NewDepartments(peer.New("catalog", srv.URL, nil), time.Second)
+
+	_, err := d.Has(context.Background(), uuid.New(), uuid.New())
+
+	e, ok := errcode.As(err)
+	require.True(t, ok)
+	assert.Equal(t, errcode.DepartmentsUnavailable, e.Code)
+}
+
 func TestResolveWithNothingCached(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
 	defer srv.Close()

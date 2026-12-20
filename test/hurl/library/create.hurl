@@ -12,7 +12,7 @@ x-tenant-roles: tender_admin
 Idempotency-Key: {{newUuid}}
 [Options]
 variable: tag={{newUuid}}
-variable: dept={{newUuid}}
+variable: dept={{dept_create}}
 {"name": "Library Create Client {{tag}}", "kind": "owner"}
 HTTP 201
 [Captures]
@@ -117,6 +117,27 @@ x-user-id: {{plain_user}}
 HTTP 200
 [Asserts]
 jsonpath "$.items" count == 1
+
+# An approver of a department the Catalog does not know is refused, and nothing is written.
+POST {{base_url}}/api/v1/library/items
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+x-departments: {{unknown_dept}}:approver
+Idempotency-Key: {{newUuid}}
+[Options]
+variable: unknown_dept={{newUuid}}
+{"kind": "policy", "owning_department_id": "{{unknown_dept}}", "title": "Create Unknown Department {{tag}}", "valid_until": "2100-06-30"}
+HTTP 422
+[Asserts]
+header "Content-Type" startsWith "application/problem+json"
+jsonpath "$.errorCode" == "DEPARTMENT_REFERENCE_INVALID"
+
+GET {{base_url}}/api/v1/library/items?department_id={{unknown_dept}}
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+HTTP 200
+[Asserts]
+jsonpath "$.items" count == 0
 
 # A certificate with a review date, an item with the title only and a date, and a standing qualification.
 POST {{base_url}}/api/v1/library/items

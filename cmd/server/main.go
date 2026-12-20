@@ -171,7 +171,8 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 	})
 	libraryService := library.New(library.Deps{
 		Run: runner, Store: pglibrary.NewStore(p.app), Clients: pgclient.NewStore(p.app), Epoch: pgstate.NewStore(p.app),
-		Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys, Documents: documents, Clock: clock,
+		Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys, Documents: documents,
+		Departments: departments, Clock: clock,
 	})
 	privacyService := privacy.New(privacy.Deps{
 		Run: runner, Finder: pgcontact.NewFinder(p.app), Clients: pgclient.NewStore(p.app), Vendors: pgvendor.NewStore(p.app),
