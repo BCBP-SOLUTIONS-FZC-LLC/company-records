@@ -17,8 +17,9 @@ import (
 
 const serviceAccountToken = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 
-// ErrNoEpoch marks a missing entry, which is seeded before the first deployment (LLD §8.1 item 2).
-var ErrNoEpoch = errors.New("the restore epoch entry does not exist")
+// ErrNoEpoch marks an entry that is missing or holds no epoch; it is seeded at 1 before the first deployment
+// (LLD §8.1 item 2), and reading it as 0 would switch the restore guard off (LLD §9.1).
+var ErrNoEpoch = errors.New("the restore epoch entry is missing or holds no epoch")
 
 type EpochConfig struct {
 	AuthRole string
@@ -62,7 +63,7 @@ func (e *Epoch) ReadEpoch(ctx context.Context) (int, error) {
 	var resp struct {
 		Data struct {
 			Data struct {
-				Epoch int `json:"epoch"`
+				Epoch *int `json:"epoch"`
 			} `json:"data"`
 		} `json:"data"`
 	}
@@ -78,7 +79,10 @@ func (e *Epoch) ReadEpoch(ctx context.Context) (int, error) {
 	case err != nil:
 		return 0, unavailable(err)
 	}
-	return resp.Data.Data.Epoch, nil
+	if got := resp.Data.Data.Epoch; got != nil && *got >= 1 {
+		return *got, nil
+	}
+	return 0, ErrNoEpoch
 }
 
 func (e *Epoch) currentToken(ctx context.Context) (string, error) {

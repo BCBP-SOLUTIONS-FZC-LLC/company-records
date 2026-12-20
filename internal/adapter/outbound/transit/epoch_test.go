@@ -59,6 +59,20 @@ func TestReadEpoch_MissingEntry_IsRefused(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNoEpoch, "a lost entry would hide a database restored too far back")
 }
 
+func TestReadEpoch_AnEntryWithNoEpochField_IsAnErrorAndNeverZero(t *testing.T) {
+	for name, body := range map[string]string{
+		"an empty entry":      `{"data":{"data":{}}}`,
+		"an entry of no data": `{"data":{}}`,
+		"an epoch of zero":    `{"data":{"data":{"epoch":0}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := epochReader(t, http.StatusOK, body, nil).ReadEpoch(context.Background())
+
+			assert.ErrorIs(t, err, ErrNoEpoch, "an epoch of 0 would switch the restore guard off")
+		})
+	}
+}
+
 func TestReadEpoch_EngineDown_AnswersEncryptionUnavailable(t *testing.T) {
 	_, err := epochReader(t, http.StatusServiceUnavailable, "", nil).ReadEpoch(context.Background())
 
