@@ -192,14 +192,6 @@ func (s *Service) Create(ctx context.Context, id identity.Identity, key write.Ke
 	if err := library.CheckNew(d.Kind, d.ClientID, d.Content); err != nil {
 		return Result{}, err
 	}
-	known, err := s.d.Departments.Has(ctx, id.TenantID, d.DepartmentID)
-	if err != nil {
-		return Result{}, err
-	}
-	if !known {
-		// An item owned by no department would show on no department's expiry list (LLD §4.8 item 6).
-		return Result{}, errcode.New(errcode.DepartmentReferenceInvalid, "The owning department is not one of the tenant's departments.")
-	}
 	itemID, versionID, now := s.newID(), s.newID(), s.now()
 	v := library.Version{
 		ID: versionID, TenantID: id.TenantID, ItemID: itemID, No: 1, Title: d.Content.Title, ValidUntil: d.Content.ValidUntil,
@@ -214,6 +206,9 @@ func (s *Service) Create(ctx context.Context, id identity.Identity, key write.Ke
 	res, replayed, err := s.d.Run.Remote(ctx, id.TenantID, key, write.Remote{
 		Lease: lease,
 		Call: func(ctx context.Context, _ bool) (err error) {
+			if err = s.knownDepartment(ctx, id.TenantID, d.DepartmentID); err != nil {
+				return err
+			}
 			if d.ClientID != nil {
 				if err = s.activeClient(ctx, id.TenantID, *d.ClientID, s.d.Clients.Get); err != nil {
 					return err
@@ -236,6 +231,19 @@ func (s *Service) Create(ctx context.Context, id identity.Identity, key write.Ke
 		},
 	})
 	return s.answer(ctx, id.TenantID, res, replayed, err, library.Entry{Item: item, Version: v}, held)
+}
+
+// knownDepartment refuses an owning department the tenant does not have: its item would show on no department's
+// expiry list (LLD §4.8 item 6). A repeat of a key never asks the Catalog.
+func (s *Service) knownDepartment(ctx context.Context, tenantID, departmentID uuid.UUID) error {
+	known, err := s.d.Departments.Has(ctx, tenantID, departmentID)
+	if err != nil {
+		return err
+	}
+	if !known {
+		return errcode.New(errcode.DepartmentReferenceInvalid, "The owning department is not one of the tenant's departments.")
+	}
+	return nil
 }
 
 // NewVersion writes the next version of an item. The version read, the item's state and the content are settled before

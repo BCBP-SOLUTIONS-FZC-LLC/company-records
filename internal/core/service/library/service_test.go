@@ -697,25 +697,27 @@ func TestCreateRefusesBeforeAnyCall(t *testing.T) {
 	}
 }
 
-func TestCreateRefusesAnOwningDepartmentTheCatalogDoesNotKnowBeforeAnyWrite(t *testing.T) {
+func TestCreateRefusesAnOwningDepartmentTheCatalogDoesNotKnowAndReleasesItsKey(t *testing.T) {
 	f := newFix(t)
 	f.depts.unknown = true
+	f.leaseOnly()
 
 	_, err := f.svc.Create(context.Background(), approverA, key, draft())
 
 	assert.Equal(t, "DEPARTMENT_REFERENCE_INVALID", codeOf(t, err))
 	assert.Equal(t, []uuid.UUID{draft().DepartmentID}, f.depts.asked)
-	assert.Empty(t, f.order)
+	f.noWrites()
 }
 
-func TestCreatePassesACatalogOutageBeforeAnyWrite(t *testing.T) {
+func TestCreatePassesACatalogOutageAndReleasesItsKey(t *testing.T) {
 	f := newFix(t)
 	f.depts.err = errcode.New(errcode.DepartmentsUnavailable, "")
+	f.leaseOnly()
 
 	_, err := f.svc.Create(context.Background(), approverA, key, draft())
 
 	assert.Equal(t, "DEPARTMENTS_UNAVAILABLE", codeOf(t, err))
-	assert.Empty(t, f.order)
+	f.noWrites()
 }
 
 func TestCreateAsksTheCatalogOnlyAfterTheCallerAndTheContentPass(t *testing.T) {
@@ -911,6 +913,22 @@ func TestCreateOfARepeatAnswersTheVersionAsItNowStands(t *testing.T) {
 	assert.Equal(t, e, res.Entry)
 	assert.Equal(t, library.Protected{Summary: text("s")}, res.Protected)
 	f.noWrites()
+}
+
+func TestCreateOfARepeatAnswersWithTheCatalogDownAndAsksItNothing(t *testing.T) {
+	f := newFix(t)
+	f.depts.err = errcode.New(errcode.DepartmentsUnavailable, "")
+	f.replayed(idempotency.Result{Status: 201, ID: versionID})
+	f.store.EXPECT().Version(gomock.Any(), tenant, versionID).Return(entry(func(e *library.Entry) {
+		e.Version.ID = versionID
+		e.Version.Ciphertext = sealed(versionID, library.Protected{Summary: text("s")})
+	}), nil)
+
+	res, err := f.svc.Create(context.Background(), approverA, key, draft())
+
+	require.NoError(t, err)
+	assert.True(t, res.Replayed)
+	assert.Empty(t, f.depts.asked)
 }
 
 func TestWritesOfARepeatPassAReadFailure(t *testing.T) {
