@@ -6,6 +6,11 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestJobOutcomesAreSuccessAndFailure(t *testing.T) {
+	assert.Equal(t, "success", JobSuccess)
+	assert.Equal(t, "failure", JobFailure)
+}
+
 func TestNopMetrics_RecordsNothingAndDoesNotPanic(t *testing.T) {
 	var m Metrics = NopMetrics{}
 

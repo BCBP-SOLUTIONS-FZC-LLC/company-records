@@ -1314,6 +1314,149 @@ func TestRetireOfARepeatAnswersTheVersionAsItNowStands(t *testing.T) {
 
 // Promote
 
+func TestATenantAdminWithNoRoleInTheOwningDepartmentWritesANewVersionAndRetires(t *testing.T) {
+	t.Run("a new version", func(t *testing.T) {
+		f := newFix(t)
+		f.next(versionID)
+		e := entry()
+		var got library.Version
+		f.leased(idempotency.Result{Status: 201, ID: versionID})
+		f.read(e)
+		f.documentsPass(docB)
+		f.locked(e.Item)
+		f.versionInserted(&got)
+		f.recorded()
+
+		res, err := f.svc.NewVersion(context.Background(), tenantAdmin, key, itemID, 3, content())
+
+		require.NoError(t, err)
+		assert.Equal(t, 4, res.Entry.Version.No)
+		assert.Equal(t, 4, got.No)
+	})
+	t.Run("a retire", func(t *testing.T) {
+		f := newFix(t)
+		f.next(versionID)
+		e := entry()
+		var got library.Version
+		f.leased(idempotency.Result{Status: 201, ID: versionID})
+		f.read(e)
+		f.locked(e.Item)
+		f.versionInserted(&got)
+		f.recorded()
+
+		res, err := f.svc.Retire(context.Background(), tenantAdmin, key, itemID, 3)
+
+		require.NoError(t, err)
+		assert.True(t, res.Entry.Item.Retired)
+		assert.True(t, got.Retired)
+	})
+}
+
+func TestAStaleNumberOnARetiredOrOpenItemIsAConflictThatNamesTheCurrentNumber(t *testing.T) {
+	current := func(e *library.Entry) { e.Item.CurrentVersionNo = 5 }
+	cases := []struct {
+		name string
+		run  func(f *fix) error
+		e    library.Entry
+	}{
+		{"a new version of a retired item", func(f *fix) error {
+			_, err := f.svc.NewVersion(context.Background(), approverA, key, itemID, 3, content())
+			return err
+		}, entry(retiredEntry, current)},
+		{"a retire of a retired item", func(f *fix) error {
+			_, err := f.svc.Retire(context.Background(), approverA, key, itemID, 3)
+			return err
+		}, entry(retiredEntry, current)},
+		{"a restore of an item that is not retired", func(f *fix) error {
+			_, err := f.svc.Restore(context.Background(), approverA, key, itemID, 3)
+			return err
+		}, entry(current)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFix(t)
+			f.next(versionID)
+			f.leaseOnly()
+			f.store.EXPECT().Get(gomock.Any(), tenant, itemID).Return(c.e, nil)
+
+			err := c.run(f)
+
+			assert.Equal(t, "OPTIMISTIC_LOCK_CONFLICT", codeOf(t, err))
+			assert.Equal(t, 5, extension(t, err, "current_version_no"))
+			f.noWrites()
+		})
+	}
+}
+
+func TestAnItemReadOrLockFailureOfANewVersionRetireOrRestoreIsPassedAsIs(t *testing.T) {
+	runs := map[string]func(f *fix) error{
+		"a new version": func(f *fix) error {
+			_, err := f.svc.NewVersion(context.Background(), approverA, key, itemID, 3, content(func(c *library.Content) { c.DocumentIDs = []uuid.UUID{docA} }))
+			return err
+		},
+		"a retire": func(f *fix) error {
+			_, err := f.svc.Retire(context.Background(), approverA, key, itemID, 3)
+			return err
+		},
+		"a restore": func(f *fix) error {
+			_, err := f.svc.Restore(context.Background(), approverA, key, itemID, 3)
+			return err
+		},
+	}
+	for name, run := range runs {
+		e := entry()
+		if name == "a restore" {
+			e = entry(retiredEntry)
+		}
+		t.Run(name+" whose item read fails", func(t *testing.T) {
+			f := newFix(t)
+			f.next(versionID)
+			f.leaseOnly()
+			f.store.EXPECT().Get(gomock.Any(), tenant, itemID).Return(library.Entry{}, errBoom)
+
+			err := run(f)
+
+			assert.ErrorIs(t, err, errBoom)
+			_, coded := errcode.As(err)
+			assert.False(t, coded, "a database failure carries no catalogue code, so the route answers INTERNAL_ERROR")
+			f.noWrites()
+		})
+		t.Run(name+" whose lock read fails", func(t *testing.T) {
+			f := newFix(t)
+			f.next(versionID)
+			f.leasedThenReleased()
+			f.read(e)
+			f.store.EXPECT().Lock(gomock.Any(), tenant, itemID).Return(library.Item{}, errBoom)
+
+			err := run(f)
+
+			assert.ErrorIs(t, err, errBoom)
+			f.noWrites()
+		})
+	}
+}
+
+func TestRestoreOfARetiredStandingQualificationWhoseClientWasArchivedSucceedsWithoutReadingTheClient(t *testing.T) {
+	f := newFix(t)
+	f.next(versionID)
+	e := entry(retiredEntry, func(e *library.Entry) {
+		e.Item.Kind, e.Item.ClientID = library.KindStandingQualification, &clientX
+	})
+	var got library.Version
+	f.leased(idempotency.Result{Status: 201, ID: versionID})
+	f.read(e)
+	f.locked(e.Item)
+	f.versionInserted(&got)
+	f.recorded()
+
+	res, err := f.svc.Restore(context.Background(), approverA, key, itemID, 3)
+
+	require.NoError(t, err)
+	assert.False(t, res.Entry.Item.Retired)
+	assert.Equal(t, 4, got.No)
+	assert.Equal(t, &clientX, res.Entry.Item.ClientID)
+}
+
 func promotion(mods ...func(*Promotion)) Promotion {
 	p := Promotion{
 		Title: "Our approach", Text: "We deliver on time.", DepartmentID: deptA, ReviewBy: text("2031-01-01"),

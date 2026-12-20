@@ -117,6 +117,50 @@ func TestTelemetryBuildsTheServiceMetrics(t *testing.T) {
 	m.IdempotencyOutcome("new")
 }
 
+type warnLog struct {
+	port.Logger
+	warned []string
+}
+
+func (l *warnLog) Warn(msg string, _ map[string]any) { l.warned = append(l.warned, msg) }
+
+func telemetryConfig() *config.Config {
+	return &config.Config{
+		Workload: config.API,
+		Process:  config.Process{ServiceName: "company-records", ObservabilityDomain: "tender_management", AppEnv: "dev"},
+	}
+}
+
+func TestTelemetryWhenTracingFailsToStartNamesTheStepAndBuildsNothing(t *testing.T) {
+	log, err := newLogger("dev")
+	require.NoError(t, err)
+	cfg := telemetryConfig()
+	cfg.Process.ServiceName = ""
+
+	m, flush, err := Telemetry(cfg, log)
+
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "tracing: ")
+	assert.Nil(t, m)
+	assert.Nil(t, flush)
+}
+
+func TestTelemetryWarnsOfAnEncryptionMetricThatIsAlreadyRegisteredAndGoesOn(t *testing.T) {
+	log, err := newLogger("dev")
+	require.NoError(t, err)
+	_, first, err := Telemetry(telemetryConfig(), log)
+	require.NoError(t, err)
+	t.Cleanup(first)
+	rec := &warnLog{Logger: log}
+
+	m, second, err := Telemetry(telemetryConfig(), rec)
+
+	require.NoError(t, err)
+	t.Cleanup(second)
+	assert.NotNil(t, m)
+	assert.Contains(t, rec.warned, "platform-encryption metric not registered")
+}
+
 func TestTelemetryRegistersTheEncryptionLibraryMetrics(t *testing.T) {
 	cfg := &config.Config{
 		Workload: config.API,

@@ -107,6 +107,28 @@ func TestDecrypt_APageKeepsItsOrder(t *testing.T) {
 	assert.JSONEq(t, `{"n":3}`, string(out[2]))
 }
 
+func TestDecrypt_ARowTheLibraryRefusesAsABinding_FailsTheWholeBatchBeforeAnyCallAndCountsNoReason(t *testing.T) {
+	f := newFixture(t)
+	row := uuid.New()
+	ct, err := f.client.Encrypt(context.Background(), f.tenant, "vendor", row, []byte(`{"n":1}`))
+	require.NoError(t, err)
+	for name, bad := range map[string]port.Protected{
+		"a zero row id":        {Table: "vendor", RowID: uuid.Nil, Ciphertext: ct},
+		"a table of no format": {Table: "Not A Table", RowID: row, Ciphertext: ct},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := mocks.NewMockMetrics(gomock.NewController(t))
+			good := port.Protected{Table: "vendor", RowID: row, Ciphertext: ct}
+
+			out, err := f.client.WithMetrics(m).Decrypt(context.Background(), f.tenant, []port.Protected{good, bad})
+
+			assert.Equal(t, errcode.ValidationFailed, codeOf(t, err))
+			assert.Nil(t, out)
+			assert.Zero(t, f.fake.Count(enctest.OpDecrypt))
+		})
+	}
+}
+
 func TestDecrypt_NoItems_MakesNoCall(t *testing.T) {
 	f := newFixture(t)
 

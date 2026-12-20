@@ -877,6 +877,36 @@ func TestArchiveAndRestoreRefusals(t *testing.T) {
 	}
 }
 
+func TestArchiveAndRestoreFailWithNothingChangedWhenTheCatalogOrTheKeyServiceIsDown(t *testing.T) {
+	archived := func(c *client.Client) { c.ArchivedAt = &older }
+	run := map[string]func(s *Service) error{
+		"archive": func(s *Service) error { _, err := s.Archive(context.Background(), bdUser, rowID, 4); return err },
+		"restore": func(s *Service) error { _, err := s.Restore(context.Background(), bdUser, rowID, 4); return err },
+	}
+	for name, call := range run {
+		t.Run(name+" with the Catalog down", func(t *testing.T) {
+			f := newFix(t)
+			f.depts.EXPECT().Resolve(gomock.Any(), tenant).Return(access.SystemDepartments{}, errcode.New(errcode.DepartmentsUnavailable, ""))
+
+			assert.Equal(t, "DEPARTMENTS_UNAVAILABLE", codeOf(t, call(f.svc)))
+			assert.Empty(t, f.order)
+		})
+		t.Run(name+" with the contacts undecryptable", func(t *testing.T) {
+			f := newFix(t)
+			f.departments()
+			if name == "archive" {
+				f.stored(row())
+			} else {
+				f.stored(row(archived))
+			}
+			f.crypto.decryptErr = errcode.New(errcode.EncryptionUnavailable, "")
+
+			assert.Equal(t, "ENCRYPTION_UNAVAILABLE", codeOf(t, call(f.svc)))
+			assert.Equal(t, []string{"decrypt"}, f.order, "no transaction, update, event or audit entry follows")
+		})
+	}
+}
+
 func TestNewGivesEachClientItsOwnId(t *testing.T) {
 	s := New(Deps{})
 

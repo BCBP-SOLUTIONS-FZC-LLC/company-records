@@ -275,6 +275,26 @@ func TestRawAnswerCutShortIsUnavailable(t *testing.T) {
 	assert.ErrorContains(t, err, "read answer")
 }
 
+func TestRawAnswerCutShortIsRetriedLikeATransportFailure(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("Content-Length", "10")
+			_, _ = w.Write([]byte("abc"))
+			return
+		}
+		_, _ = w.Write([]byte("0123456789"))
+	}))
+	defer srv.Close()
+	var answer []byte
+
+	err := New("img", srv.URL, nil).Do(context.Background(), Call{Method: http.MethodGet, Path: "/x", Caller: Workload, Timeout: 5 * time.Second, Retries: 1, Response: &answer})
+
+	require.NoError(t, err)
+	assert.Equal(t, []byte("0123456789"), answer)
+	assert.Equal(t, int32(2), calls.Load())
+}
+
 func TestInvalidMethodBuildsNoRequest(t *testing.T) {
 	c := New("p", "http://127.0.0.1:1", nil)
 	err := c.Do(context.Background(), Call{Method: "BAD METHOD", Path: "/x", Timeout: time.Second})

@@ -103,6 +103,37 @@ func TestBuildingTheMetricsTwiceSharesOneSet(t *testing.T) {
 	assert.InDelta(t, 1, testutil.ToFloat64(second.securityEvents.WithLabelValues("tenancy_violation")), 0)
 }
 
+func TestNewOnARegistryHoldingAServiceMetricNameOfAnotherTypeNamesTheClashAndBuildsTheRest(t *testing.T) {
+	const clash = "tender_management_company_records_idempotency_outcomes_total"
+	reg := prometheus.NewRegistry()
+	require.NoError(t, reg.Register(prometheus.NewGauge(prometheus.GaugeOpts{Name: clash, Help: "another collector"})))
+
+	m, err := New(reg)
+
+	require.Error(t, err)
+	assert.ErrorContains(t, err, clash)
+	require.NotNil(t, m)
+	m.CatalogCodeMissing("PROCUREMENT")
+	m.JobRun("idempotency-prune", port.JobRun{Outcome: port.JobSuccess, Items: map[string]int{"deleted": 2}, At: time.Unix(1_800_000_000, 0)})
+	assert.InDelta(t, 1, testutil.ToFloat64(m.catalogMissing.WithLabelValues("PROCUREMENT")), 0)
+	assert.InDelta(t, 2, testutil.ToFloat64(m.jobItems.WithLabelValues("deleted")), 0)
+}
+
+func TestOnlyASuccessfulRunAdvancesTheLastSuccess(t *testing.T) {
+	m, err := New(prometheus.NewRegistry())
+	require.NoError(t, err)
+	first, later := time.Unix(1_800_000_000, 0), time.Unix(1_800_003_600, 0)
+
+	m.JobRun("idempotency-prune", port.JobRun{Outcome: port.JobSuccess, At: first})
+	m.JobRun("idempotency-prune", port.JobRun{Outcome: port.JobFailure, At: later})
+
+	assert.InDelta(t, float64(first.Unix()), testutil.ToFloat64(m.lastSuccess.WithLabelValues()), 0)
+
+	m.JobRun("idempotency-prune", port.JobRun{Outcome: port.JobSuccess, At: later})
+
+	assert.InDelta(t, float64(later.Unix()), testutil.ToFloat64(m.lastSuccess.WithLabelValues()), 0)
+}
+
 func TestPushGroupsByCronJobWithPostSemantics(t *testing.T) {
 	var method, path, body string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

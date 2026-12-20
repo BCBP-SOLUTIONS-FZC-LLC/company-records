@@ -458,6 +458,53 @@ func TestTwoPromotionsOfOneSourceRaceAndExactlyOneCreatesTheItem(t *testing.T) {
 	assert.Equal(t, libraryTally{items: 1, versions: 1, events: 1, audits: 1, keys: 2}, libraryTallyOf(t, f.tenant))
 }
 
+func TestAPromotionWhoseAuditWriteFailsLeavesNothingAndItsRetryWithTheSameKeyCreatesTheItem(t *testing.T) {
+	f := newLibraryFixture(t)
+	source, k := newID(), *key("key-promo-audit", "fp-promo-audit")
+	boom := errors.New("boom")
+	f.faults.audit = boom
+
+	_, err := f.svc.Promote(f.ctx(f.tenant), f.tenant, k, promotion(source, "Title"))
+
+	assert.ErrorIs(t, err, boom)
+	assert.Equal(t, libraryTally{}, libraryTallyOf(t, f.tenant), "the item, its version, the event and the key are rolled back")
+
+	f.faults.audit = nil
+	res, err := f.svc.Promote(f.ctx(f.tenant), f.tenant, k, promotion(source, "Title"))
+	require.NoError(t, err)
+	assert.True(t, res.Created)
+	assert.False(t, res.Replayed)
+	assert.Equal(t, libraryTally{items: 1, versions: 1, events: 1, audits: 1, keys: 1}, libraryTallyOf(t, f.tenant))
+}
+
+func TestARestoreWhoseEventOrAuditWriteFailsWritesNoVersion(t *testing.T) {
+	cases := map[string]func(f *faults, err error){
+		"the outbox": func(f *faults, err error) { f.outbox = err },
+		"the audit":  func(f *faults, err error) { f.audit = err },
+	}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newLibraryFixture(t)
+			created := f.create(t)
+			itemID := created.Entry.Item.ID
+			_, err := f.svc.Retire(f.ctx(f.tenant), f.approver(), *key("key-retire-0001", "fp-retire"), itemID, 1)
+			require.NoError(t, err)
+			before := libraryTallyOf(t, f.tenant)
+			boom := errors.New("boom")
+			set(f.faults, boom)
+
+			_, err = f.svc.Restore(f.ctx(f.tenant), f.approver(), *key("key-restore-0001", "fp-restore"), itemID, 2)
+
+			assert.ErrorIs(t, err, boom)
+			assert.Equal(t, before, libraryTallyOf(t, f.tenant), "no version row, event, audit entry or key is left")
+			got, err := f.svc.Get(f.ctx(f.tenant), f.approver(), itemID)
+			require.NoError(t, err)
+			assert.Equal(t, 2, got.Entry.Item.CurrentVersionNo)
+			assert.True(t, got.Entry.Item.Retired)
+		})
+	}
+}
+
 func TestAPromotionWithoutAValidityDateWritesNothing(t *testing.T) {
 	f := newLibraryFixture(t)
 	p := promotion(newID(), "T")

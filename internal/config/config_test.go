@@ -195,6 +195,20 @@ func TestLoadEncryptionSettingsOfAJobAreCompleteOrNamedMissing(t *testing.T) {
 	assert.Contains(t, err.Error(), "TRANSIT_ERASURE_KEY_TEMPLATE")
 }
 
+func TestLoadEncryptionSettingsOfAJobThatThePlatformLibraryRefusesNameTheVariable(t *testing.T) {
+	env := jobsEnv()
+	env["OPENBAO_ADDR"] = "https://openbao:8200"
+	env["TRANSIT_MOUNT"] = "transit"
+	env["TRANSIT_ERASURE_KEY_TEMPLATE"] = "tender-erasure-{tenant_id}"
+	env["ENCRYPTION_TRANSIT_RETRIES"] = "many"
+
+	_, err := Load(Jobs, MapSource(env))
+
+	require.ErrorIs(t, err, ErrInvalid)
+	assert.Contains(t, err.Error(), "ENCRYPTION_TRANSIT_RETRIES")
+	assert.Contains(t, err.Error(), "refused by the platform encryption library")
+}
+
 func TestLoadLocalEnvironment(t *testing.T) {
 	env := apiEnv()
 	env["APP_ENV"] = "local"

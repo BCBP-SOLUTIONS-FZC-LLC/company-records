@@ -213,6 +213,24 @@ func TestACatalogFailureRefusesAWriteThatNeedsTheDepartment(t *testing.T) {
 	assert.Equal(t, "DEPARTMENTS_UNAVAILABLE", codeOf(t, err))
 }
 
+func TestACatalogFailureRefusesEveryChangeOfAnExistingTradeAndWritesNothing(t *testing.T) {
+	for name, call := range map[string]func(*Service) error{
+		"update": func(s *Service) error {
+			_, err := s.Update(context.Background(), approver, rowID, 4, "Civil")
+			return err
+		},
+		"retire":  func(s *Service) error { _, err := s.Retire(context.Background(), approver, rowID, 4); return err },
+		"restore": func(s *Service) error { _, err := s.Restore(context.Background(), approver, rowID, 4); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t)
+			f.depts.EXPECT().Resolve(gomock.Any(), tenant).Return(access.SystemDepartments{}, errcode.New(errcode.DepartmentsUnavailable, ""))
+
+			assert.Equal(t, "DEPARTMENTS_UNAVAILABLE", codeOf(t, call(f.svc)))
+		})
+	}
+}
+
 func TestCreateRepeatAnswersTheTradeAsItStandsNow(t *testing.T) {
 	f := newFix(t)
 	f.transaction()

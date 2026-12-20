@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -189,6 +190,51 @@ func TestLibraryItemIdMustBeAUUID(t *testing.T) {
 			assert.Equal(t, 400, got.status)
 			assert.Contains(t, got.fields(), "item_id")
 			assert.Empty(t, svc.calls)
+		})
+	}
+}
+
+func TestLibraryItemIdAcceptsEveryFormTheUUIDParserReads(t *testing.T) {
+	forms := map[string]string{
+		"32 hex digits": strings.ReplaceAll(libItem.String(), "-", ""),
+		"braces":        "{" + libItem.String() + "}",
+		"urn prefix":    "urn:uuid:" + libItem.String(),
+	}
+	for name, id := range forms {
+		t.Run(name, func(t *testing.T) {
+			svc := &fakeLibrary{shown: libsvc.Shown{Entry: libEntry()}}
+
+			got := libraryCall(svc, "GET", libraryPath+"/"+id, "")
+
+			require.Equal(t, 200, got.status, got.body)
+			assert.Equal(t, libItem, svc.id)
+			assert.Equal(t, libItem.String(), got.body["id"])
+		})
+	}
+}
+
+func TestLibraryVersionListOfAMissingItemWithALimitOfZeroIsAValidationFailureNotANotFound(t *testing.T) {
+	svc := &fakeLibrary{err: errcode.New(errcode.LibraryItemNotFound, "")}
+
+	got := libraryCall(svc, "GET", itemPath+"/versions?limit=0", "")
+
+	assert.Equal(t, 400, got.status)
+	assert.Equal(t, "VALIDATION_FAILED", got.code())
+	assert.Equal(t, []string{"limit"}, got.fields())
+	assert.Empty(t, svc.calls)
+}
+
+func TestLibraryWritesAnswerADatabaseFailureAsInternalError(t *testing.T) {
+	for name, c := range map[string]struct{ path, body string }{
+		"a new version": {itemPath + "/versions", `{"expected_version_no":1,"title":"T","review_by":"2031-01-01"}`},
+		"a retire":      {itemPath + "/retire", `{"expected_version_no":1}`},
+		"a restore":     {itemPath + "/restore", `{"expected_version_no":1}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := libraryCall(&fakeLibrary{err: errors.New("connection reset")}, "POST", c.path, c.body, keyHeader, "key-00001")
+
+			assert.Equal(t, 500, got.status, got.body)
+			assert.Equal(t, "INTERNAL_ERROR", got.code())
 		})
 	}
 }
