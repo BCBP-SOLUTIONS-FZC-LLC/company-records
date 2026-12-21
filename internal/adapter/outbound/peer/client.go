@@ -46,6 +46,10 @@ func (c *Client) serverError(resp *http.Response) *UnavailableError {
 	return &UnavailableError{Peer: c.name, Status: resp.StatusCode, Code: problemCode(bytes.NewReader(raw))}
 }
 
+// ErrAnswerTooLarge is a byte answer longer than its call's limit. It is refused whole, since a cut copy would pass
+// for the answer.
+var ErrAnswerTooLarge = errors.New("peer answer too large")
+
 // ErrNotModified is a 304 answer to a conditional read (LLD §16.12).
 var ErrNotModified = errors.New("peer answered not modified")
 
@@ -219,9 +223,13 @@ func (c *Client) once(ctx context.Context, call Call) error {
 		return nil
 	}
 	if out, ok := call.Response.(*[]byte); ok {
-		b, err := io.ReadAll(io.LimitReader(resp.Body, cmp.Or(call.MaxBytes, maxBody)))
+		limit := cmp.Or(call.MaxBytes, maxBody)
+		b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 		if err != nil {
 			return fmt.Errorf("%w: %s: read answer: %w", ErrUnavailable, c.name, err)
+		}
+		if int64(len(b)) > limit {
+			return fmt.Errorf("%w: %s: over %d bytes", ErrAnswerTooLarge, c.name, limit)
 		}
 		*out = b
 		return nil

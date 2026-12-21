@@ -33,11 +33,11 @@ func (s SystemDepartments) IsProcurement(id identity.Identity) bool { return mem
 func (s SystemDepartments) IsContracts(id identity.Identity) bool   { return member(id, s.Contracts) }
 
 func (s SystemDepartments) IsProcurementApprover(id identity.Identity) bool {
-	return s.Procurement != uuid.Nil && IsDepartmentApprover(id, s.Procurement)
+	return IsDepartmentApprover(id, s.Procurement)
 }
 
 func IsDepartmentApprover(id identity.Identity, dept uuid.UUID) bool {
-	return id.LevelIn(dept) == identity.LevelApprover
+	return dept != uuid.Nil && id.LevelIn(dept) == identity.LevelApprover
 }
 
 // MaintainsClientsByRole is the part of the client maintainers a role decides, with no department read (LLD §7.3).
