@@ -1,0 +1,202 @@
+{{- /*
+NetworkPolicies of LLD §6.3: a default deny for every pod labelled company-records, then one allow policy per workload.
+Ingress: the API from its callers and the metrics scraper; the jobs and the migration Job from nothing. Egress follows
+the §6.3 table through mesh.peers[].workloads.
+*/ -}}
+{{- define "cr.np.peer" -}}
+- namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ .namespace }}
+  podSelector:
+    matchLabels:
+      {{- toYaml .podLabels | nindent 6 }}
+{{- end }}
+
+{{- define "cr.np.cidrs" -}}
+{{- range . }}
+- ipBlock:
+    cidr: {{ . }}
+{{- end }}
+{{- end }}
+
+{{- /* Egress every workload needs: DNS, istiod, the pooler and the trace collector. Takes (dict "root" $ "aws" bool). */ -}}
+{{- define "cr.np.commonEgress" -}}
+{{- $n := .root.Values.network }}
+- to:
+    {{- include "cr.np.peer" $n.dns | nindent 4 }}
+  ports:
+    - { port: 53, protocol: UDP }
+    - { port: 53, protocol: TCP }
+- to:
+    {{- include "cr.np.peer" $n.istiod | nindent 4 }}
+  ports:
+    - { port: 15012, protocol: TCP }
+{{- with $n.egressCidrs.database }}
+- to:
+    {{- include "cr.np.cidrs" . | nindent 4 }}
+  ports:
+    - { port: 6432, protocol: TCP }
+{{- end }}
+{{- if .aws }}
+{{- with $n.egressCidrs.awsEndpoints }}
+- to:
+    {{- include "cr.np.cidrs" . | nindent 4 }}
+  ports:
+    - { port: 443, protocol: TCP }
+{{- end }}
+{{- end }}
+- to:
+    {{- include "cr.np.peer" $n.traceCollector | nindent 4 }}
+  ports:
+    - { port: 4317, protocol: TCP }
+{{- end }}
+
+{{- /* Egress to the mesh peers a workload calls. Takes (dict "root" $ "workload" w). */ -}}
+{{- define "cr.np.peerEgress" -}}
+{{- $ctx := . }}
+{{- range .root.Values.mesh.peers }}
+{{- if include "cr.peerServes" (dict "peer" . "workload" $ctx.workload) }}
+- to:
+    {{- include "cr.np.peer" (dict "namespace" .namespace "podLabels" (dict "app.kubernetes.io/name" .podLabel)) | nindent 4 }}
+  ports:
+    - { port: {{ .port }}, protocol: TCP }
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* Ingress from one caller principal "<namespace>/<sa>" with its pod labels. */ -}}
+{{- define "cr.np.caller" -}}
+{{- $ns := index (splitList "/" .principal) 0 }}
+- namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ $ns }}
+  {{- with .podLabels }}
+  podSelector:
+    matchLabels:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- end }}
+
+{{- $callers := .Values.mesh.callers }}
+{{- $callerPods := .Values.network.callerPodLabels }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: company-records-default-deny
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: company-records
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: company-records-api
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "cr.apiSelector" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- $apiCallers := list }}
+    {{- range $key := list "gateway" "tenderService" "tenderDeparture" }}
+    {{- if index $callers $key }}
+    {{- $apiCallers = append $apiCallers $key }}
+    {{- end }}
+    {{- end }}
+    {{- if $apiCallers }}
+    - from:
+        {{- range $apiCallers }}
+        {{- include "cr.np.caller" (dict "principal" (index $callers .) "podLabels" (index $callerPods .)) | nindent 8 }}
+        {{- end }}
+      ports:
+        - { port: {{ .Values.port }}, protocol: TCP }
+    {{- end }}
+    {{- if $callers.metricsScraper }}
+    - from:
+        {{- include "cr.np.caller" (dict "principal" $callers.metricsScraper "podLabels" $callerPods.metricsScraper) | nindent 8 }}
+      ports:
+        - { port: {{ .Values.metricsPort }}, protocol: TCP }
+    {{- end }}
+  egress:
+    {{- include "cr.np.commonEgress" (dict "root" . "aws" true) | nindent 4 }}
+    {{- include "cr.np.peerEgress" (dict "root" . "workload" "api") | nindent 4 }}
+{{- range $name := keys .Values.cronjobs | sortAlpha }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: company-records-job-{{ include "cr.jobKebab" $name }}
+  labels:
+    {{- include "cr.commonLabels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: job
+      company-records.bcbp-solutions.com/job: {{ include "cr.jobKebab" $name }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "cr.np.commonEgress" (dict "root" $ "aws" false) | nindent 4 }}
+    {{- include "cr.np.peerEgress" (dict "root" $ "workload" $name) | nindent 4 }}
+    - to:
+        {{- include "cr.np.peer" $.Values.network.pushgateway | nindent 8 }}
+      ports:
+        - { port: {{ $.Values.network.pushgateway.port }}, protocol: TCP }
+{{- end }}
+{{- if .Values.restoreRepair.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: company-records-job-restore-repair
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: job
+      company-records.bcbp-solutions.com/job: restore-repair
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "cr.np.commonEgress" (dict "root" . "aws" false) | nindent 4 }}
+    {{- include "cr.np.peerEgress" (dict "root" . "workload" "restore_repair") | nindent 4 }}
+    - to:
+        {{- include "cr.np.peer" .Values.network.pushgateway | nindent 8 }}
+      ports:
+        - { port: {{ .Values.network.pushgateway.port }}, protocol: TCP }
+{{- end }}
+---
+# The migration Job connects to PostgreSQL directly on 5432 (LLD §8.1 item 4).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: company-records-migrate
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: company-records
+      app.kubernetes.io/component: migrate
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        {{- include "cr.np.peer" .Values.network.dns | nindent 8 }}
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        {{- include "cr.np.peer" .Values.network.istiod | nindent 8 }}
+      ports:
+        - { port: 15012, protocol: TCP }
+    {{- with .Values.network.egressCidrs.databaseDirect }}
+    - to:
+        {{- include "cr.np.cidrs" . | nindent 8 }}
+      ports:
+        - { port: 5432, protocol: TCP }
+    {{- end }}

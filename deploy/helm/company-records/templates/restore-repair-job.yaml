@@ -1,0 +1,25 @@
+{{- /*
+company-records-restore-repair (LLD §7.1, §9.1 steps 4 and 5): a one-off Job the restore runbook starts, not a
+CronJob. Off by default; the runbook renders it with --set restoreRepair.enabled=true and
+--set restoreRepair.restorePoint=<RFC 3339 time of the restore point>. It runs `jobs restore-repair` under the
+application pool (cr_app), which switches to cr_tenant_delete for a deletion, and reads Tender Service's destruction
+register, Audit Log and the key service.
+*/ -}}
+{{- if .Values.restoreRepair.enabled }}
+{{- $name := "restore_repair" }}
+{{- $cj := dict "credential" "database" "openbao" true "intervalSeconds" 0 "staleAfterSeconds" 0 }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: company-records-restore-repair
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/name: company-records
+    app.kubernetes.io/component: job
+    company-records.bcbp-solutions.com/job: restore-repair
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.restoreRepair.activeDeadlineSeconds }}
+  template:
+    {{- include "cr.jobPodTemplate" (dict "root" . "name" $name "cj" $cj "restorePoint" (required "restoreRepair.restorePoint is required: the RFC 3339 time of the restore point" .Values.restoreRepair.restorePoint)) | nindent 4 }}
+{{- end }}

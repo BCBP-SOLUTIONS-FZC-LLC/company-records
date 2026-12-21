@@ -1,0 +1,21 @@
+{
+  "mappings": [
+    {
+      "name": "audit-log: a single entry is accepted (the delivery of platform-audit, batch off)",
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/internal/audit-entries",
+        "headers": { "Idempotency-Key": { "matches": ".+" } }
+      },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "id": "0198c0a2-0000-7000-8000-0000000000a1",
+          "source_event_id": "{{request.headers.Idempotency-Key}}",
+          "entry_type": "{{jsonPath request.body '$.entry_type'}}"
+        }
+      }
+    }
+  ]
+}

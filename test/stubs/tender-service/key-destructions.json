@@ -1,0 +1,17 @@
+{
+  "mappings": [
+    {
+      "name": "tender-service: the destruction register read of the restore repair, no tenant departed",
+      "request": {
+        "method": "GET",
+        "urlPath": "/tender-service/api/v1/internal/key-destructions",
+        "queryParameters": { "changed_after": { "matches": ".+" } }
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "items": [], "next_cursor": null }
+      }
+    }
+  ]
+}

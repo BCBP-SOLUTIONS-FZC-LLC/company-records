@@ -1,0 +1,3779 @@
+openapi: 3.0.3
+info:
+  title: Company Records Service
+  version: 0.2.0
+  description: Clients, vendors and the company content library of a tenant. User routes go through the gateway;
+    routes tagged Internal are mesh-only and follow the Tender–Company Records contract.
+servers:
+- url: /
+tags:
+- name: Clients
+  description: Client records.
+- name: Vendors
+  description: The vendor register and its trade list.
+- name: Library
+  description: The company content library and its expiry work list.
+- name: Privacy
+  description: Erasure and access requests for client and vendor contacts.
+- name: Internal
+  description: Mesh-only routes of the Tender–Company Records contract.
+security:
+- GatewayTenantContext: []
+  UserContext: []
+paths:
+  /api/v1/clients:
+    get:
+      operationId: listClients
+      summary: List clients
+      tags:
+      - Clients
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - name: name_prefix
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+        description: Name prefix, ignoring case.
+      - name: kind
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - owner
+          - consultant
+        description: Client kind.
+      - name: include_archived
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+        description: Include archived clients.
+      - $ref: '#/components/parameters/CursorQuery'
+      - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientPage'
+        '400':
+          description: VALIDATION_FAILED, INVALID_CURSOR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Any member of the tenant
+    post:
+      operationId: createClient
+      summary: Create a client
+      tags:
+      - Clients
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: CLIENT_NAME_TAKEN, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: PACKAGING_RULES_INVALID, IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Tender/BD user, Tender Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientCreate'
+  /api/v1/clients/{client_id}:
+    get:
+      operationId: getClient
+      summary: Read a client
+      tags:
+      - Clients
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/ClientIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: CLIENT_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Any member of the tenant
+    patch:
+      operationId: updateClient
+      summary: Change a client
+      tags:
+      - Clients
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/ClientIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: CLIENT_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: CLIENT_NAME_TAKEN, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: PACKAGING_RULES_INVALID
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Tender/BD user, Tender Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientUpdate'
+  /api/v1/clients/{client_id}/archive:
+    post:
+      operationId: archiveClient
+      summary: Archive a client
+      tags:
+      - Clients
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/ClientIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: CLIENT_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: RECORD_ALREADY_ARCHIVED, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Tender/BD user, Tender Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordVersionRequest'
+  /api/v1/clients/{client_id}/restore:
+    post:
+      operationId: restoreClient
+      summary: Restore a client
+      tags:
+      - Clients
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/ClientIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: CLIENT_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: RECORD_NOT_ARCHIVED, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Tender/BD user, Tender Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordVersionRequest'
+  /api/v1/vendors:
+    get:
+      operationId: listVendors
+      summary: List vendors
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - name: name_prefix
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+        description: Name prefix, ignoring case.
+      - name: trade_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Vendors that name this trade, retired or in use.
+      - name: client_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Vendors holding a status for this client; with approval, holding that status. approval without
+          client_id answers 400 VALIDATION_FAILED.
+      - name: approval
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - approved
+          - not_approved
+          - pending_prequalification
+        description: The vendor's status for client_id.
+      - name: include_archived
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+        description: Include archived vendors.
+      - $ref: '#/components/parameters/CursorQuery'
+      - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorPage'
+        '400':
+          description: VALIDATION_FAILED, INVALID_CURSOR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Any member of the tenant
+    post:
+      operationId: createVendor
+      summary: Create a vendor
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: VENDOR_NAME_TAKEN, IDEMPOTENCY_KEY_IN_FLIGHT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: TRADE_REFERENCE_INVALID, CLIENT_REFERENCE_INVALID, DOCUMENT_REFERENCE_INVALID, IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: DOCUMENT_CHECK_UNAVAILABLE, SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Procurement user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendorCreate'
+  /api/v1/vendors/{vendor_id}:
+    get:
+      operationId: getVendor
+      summary: Read a vendor
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/VendorIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: VENDOR_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Any member of the tenant
+    patch:
+      operationId: updateVendor
+      summary: Change a vendor
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/VendorIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: VENDOR_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: VENDOR_NAME_TAKEN, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: TRADE_REFERENCE_INVALID, CLIENT_REFERENCE_INVALID, DOCUMENT_REFERENCE_INVALID
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: DOCUMENT_CHECK_UNAVAILABLE, SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Procurement user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendorUpdate'
+  /api/v1/vendors/{vendor_id}/archive:
+    post:
+      operationId: archiveVendor
+      summary: Archive a vendor
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/VendorIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: VENDOR_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: RECORD_ALREADY_ARCHIVED, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Procurement user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordVersionRequest'
+  /api/v1/vendors/{vendor_id}/restore:
+    post:
+      operationId: restoreVendor
+      summary: Restore a vendor
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/VendorIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: VENDOR_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: RECORD_NOT_ARCHIVED, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Procurement user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordVersionRequest'
+  /api/v1/trades:
+    get:
+      operationId: listTrades
+      summary: List the tenant's trades
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - name: include_retired
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+        description: Include retired trades.
+      - $ref: '#/components/parameters/CursorQuery'
+      - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TradePage'
+        '400':
+          description: VALIDATION_FAILED, INVALID_CURSOR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Any member of the tenant
+    post:
+      operationId: createTrade
+      summary: Add a trade
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trade'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: TRADE_NAME_TAKEN, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Procurement approver, Tenant Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TradeCreate'
+  /api/v1/trades/{trade_id}:
+    patch:
+      operationId: renameTrade
+      summary: Rename a trade
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/TradeIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trade'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: TRADE_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: TRADE_NAME_TAKEN, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Procurement approver, Tenant Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TradeUpdate'
+  /api/v1/trades/{trade_id}/retire:
+    post:
+      operationId: retireTrade
+      summary: Retire a trade
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/TradeIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trade'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: TRADE_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: TRADE_RETIRED, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Procurement approver, Tenant Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordVersionRequest'
+  /api/v1/trades/{trade_id}/restore:
+    post:
+      operationId: restoreTrade
+      summary: Return a trade
+      tags:
+      - Vendors
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/TradeIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trade'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: TRADE_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: TRADE_NOT_RETIRED, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Procurement approver, Tenant Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordVersionRequest'
+  /api/v1/library/items:
+    get:
+      operationId: listLibraryItems
+      summary: List library items
+      tags:
+      - Library
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - name: kind
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - cv
+          - certificate
+          - financial_statement
+          - project_sheet
+          - policy
+          - standing_qualification
+          - approved_answer
+          description: The item's kind, fixed for its life.
+        description: Item kind.
+      - name: department_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Owning department.
+      - name: client_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Client of a standing qualification.
+      - name: title_prefix
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 300
+        description: Title prefix of the current version, ignoring case.
+      - name: expiring_before
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: Items expiring before this date.
+      - name: include_retired
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+        description: Include retired items.
+      - $ref: '#/components/parameters/CursorQuery'
+      - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItemPage'
+        '400':
+          description: VALIDATION_FAILED, INVALID_CURSOR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Any member of the tenant
+    post:
+      operationId: createLibraryItem
+      summary: Create a library item
+      tags:
+      - Library
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItem'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: IDEMPOTENCY_KEY_IN_FLIGHT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: CLIENT_REFERENCE_INVALID, CLIENT_ARCHIVED, DEPARTMENT_REFERENCE_INVALID, LIBRARY_VALIDITY_REQUIRED,
+            LIBRARY_FIELD_INVALID, DOCUMENT_REFERENCE_INVALID, IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: DOCUMENT_CHECK_UNAVAILABLE, SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: An approver of owning_department_id, or a Tenant Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryItemCreate'
+  /api/v1/library/items/{item_id}:
+    get:
+      operationId: getLibraryItem
+      summary: Read a library item
+      tags:
+      - Library
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/ItemIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItem'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: LIBRARY_ITEM_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Any member of the tenant
+  /api/v1/library/items/{item_id}/versions:
+    get:
+      operationId: listLibraryVersions
+      summary: List an item's versions
+      tags:
+      - Library
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/ItemIdPath'
+      - $ref: '#/components/parameters/CursorQuery'
+      - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryVersionPage'
+        '400':
+          description: VALIDATION_FAILED, INVALID_CURSOR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: LIBRARY_ITEM_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Any member of the tenant
+    post:
+      operationId: createLibraryVersion
+      summary: Add a version
+      tags:
+      - Library
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/ItemIdPath'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItem'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: LIBRARY_ITEM_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: LIBRARY_ITEM_RETIRED, OPTIMISTIC_LOCK_CONFLICT, IDEMPOTENCY_KEY_IN_FLIGHT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: LIBRARY_VALIDITY_REQUIRED, LIBRARY_FIELD_INVALID, DOCUMENT_REFERENCE_INVALID, IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: DOCUMENT_CHECK_UNAVAILABLE, SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: An approver of the item's owning department, or a Tenant Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryVersionCreate'
+  /api/v1/library/items/{item_id}/retire:
+    post:
+      operationId: retireLibraryItem
+      summary: Retire a library item
+      tags:
+      - Library
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/ItemIdPath'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItem'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: LIBRARY_ITEM_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: LIBRARY_ITEM_RETIRED, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: An approver of the item's owning department, or a Tenant Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryRetireRequest'
+  /api/v1/library/items/{item_id}/restore:
+    post:
+      operationId: restoreLibraryItem
+      summary: Return a library item
+      tags:
+      - Library
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/ItemIdPath'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItem'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: LIBRARY_ITEM_NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: LIBRARY_ITEM_NOT_RETIRED, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: An approver of the item's owning department, or a Tenant Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryRetireRequest'
+  /api/v1/work-lists/library-expiry:
+    get:
+      operationId: getLibraryExpiryWorkList
+      summary: Library expiry work list
+      tags:
+      - Library
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/CursorQuery'
+      - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryExpiryPage'
+        '400':
+          description: VALIDATION_FAILED, INVALID_CURSOR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: A department approver (their approver departments), or a Tenant Admin (every department)
+  /api/v1/privacy/contact-erasures:
+    post:
+      operationId: eraseContact
+      summary: Erase a person's client and vendor contacts
+      tags:
+      - Privacy
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/AuthTimeHeader'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactErasureResult'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING, FRESH_AUTHENTICATION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Tenant Admin (tenant_admin or tenant_owner)
+      x-fresh-auth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactPrivacyRequest'
+  /api/v1/privacy/contact-access-requests:
+    post:
+      operationId: accessContact
+      summary: Read the records naming a person
+      tags:
+      - Privacy
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/DepartmentsHeader'
+      - $ref: '#/components/parameters/AuthTimeHeader'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactAccessResult'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING, FRESH_AUTHENTICATION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE, DEPARTMENTS_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: Tenant Admin (tenant_admin or tenant_owner)
+      x-fresh-auth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactPrivacyRequest'
+  /api/v1/internal/tenants/{tenant_id}/library/items:
+    post:
+      operationId: promoteLibraryItem
+      summary: Create or find a promoted approved answer
+      tags:
+      - Internal
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/TenantIdPath'
+      - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: The item already created for this content version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryPromotionResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryPromotionResult'
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT, CALLER_NOT_ADMITTED, TENANT_PATH_MISMATCH
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: TENANT_CLOSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: VALIDATION_FAILED, LIBRARY_VALIDITY_REQUIRED, IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The service cannot answer, SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: The mesh identities of the Tender–Company Records contract, as system callers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryPromotionCreate'
+      security:
+      - InternalServiceAuth: []
+        GatewayTenantContext: []
+  /api/v1/internal/tenants/{tenant_id}/clients:match:
+    post:
+      operationId: matchClient
+      summary: Match a sender address to clients
+      tags:
+      - Internal
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/TenantIdPath'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientMatchResult'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT, CALLER_NOT_ADMITTED, TENANT_PATH_MISMATCH
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: VALIDATION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The service cannot answer, SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: The mesh identities of the Tender–Company Records contract, as system callers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientMatchRequest'
+      security:
+      - InternalServiceAuth: []
+        GatewayTenantContext: []
+  /api/v1/internal/tenants/{tenant_id}/records:
+    get:
+      operationId: readRecords
+      summary: Read every record of the tenant
+      tags:
+      - Internal
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/TenantIdPath'
+      - $ref: '#/components/parameters/CursorQuery'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordsPage'
+        '400':
+          description: VALIDATION_FAILED, INVALID_CURSOR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT, CALLER_NOT_ADMITTED, TENANT_PATH_MISMATCH
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The service cannot answer, SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: The mesh identities of the Tender–Company Records contract, as system callers
+      security:
+      - InternalServiceAuth: []
+        GatewayTenantContext: []
+    delete:
+      operationId: deleteTenantRecords
+      summary: Delete the tenant's records
+      tags:
+      - Internal
+      parameters:
+      - $ref: '#/components/parameters/UserIdHeader'
+      - $ref: '#/components/parameters/TenantIdHeader'
+      - $ref: '#/components/parameters/TenantRolesHeader'
+      - $ref: '#/components/parameters/TenantIdPath'
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          description: IDENTITY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: ROLE_INSUFFICIENT, CALLER_NOT_ADMITTED, TENANT_PATH_MISMATCH
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The service cannot answer, SERVICE_UNAVAILABLE, ENCRYPTION_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      x-allowed-callers: The mesh identities of the Tender–Company Records contract, as system callers
+      security:
+      - InternalServiceAuth: []
+        GatewayTenantContext: []
+components:
+  parameters:
+    UserIdHeader:
+      name: x-user-id
+      in: header
+      required: true
+      schema:
+        type: string
+      description: The caller, set by the gateway or iam-system for a system caller.
+    TenantIdHeader:
+      name: x-tenant-id
+      in: header
+      required: true
+      schema:
+        type: string
+      description: The tenant.
+    TenantRolesHeader:
+      name: x-tenant-roles
+      in: header
+      required: true
+      schema:
+        type: string
+      description: The caller's tenant roles.
+    DepartmentsHeader:
+      name: x-departments
+      in: header
+      required: false
+      schema:
+        type: string
+      description: The caller's departments with their levels.
+    AuthTimeHeader:
+      name: x-auth-time
+      in: header
+      required: false
+      schema:
+        type: string
+      description: Authentication time injected by the gateway; required fresh on the privacy routes.
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+      description: Client key that makes a retried request safe. Kept 24 hours.
+    CursorQuery:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 512
+      description: Opaque cursor from next_cursor.
+    LimitQuery:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+      description: Page size.
+    TenantIdPath:
+      name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The tenant.
+    ClientIdPath:
+      name: client_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The client.
+    VendorIdPath:
+      name: vendor_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The vendor.
+    TradeIdPath:
+      name: trade_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The trade.
+    ItemIdPath:
+      name: item_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The library item.
+  schemas:
+    Contact:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The contact's name.
+        email:
+          type: string
+          format: email
+          maxLength: 320
+          description: The contact's email address.
+        phone:
+          type: string
+          maxLength: 50
+          description: Telephone number.
+        role:
+          type: string
+          maxLength: 100
+          description: The contact's role at the client or vendor.
+      required:
+      - name
+      - email
+      description: A named person at a client or vendor. Personal data, stored encrypted.
+      additionalProperties: false
+    PackagingRules:
+      type: object
+      additionalProperties: false
+      properties:
+        entries:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - source
+            properties:
+              source:
+                type: string
+                description: A Deliverable key of the Tender (deliverable:<key>) or a document role (document_role:<role>).
+                pattern: ^(deliverable|document_role):[a-z0-9_]{1,64}$
+              folder:
+                type: string
+                maxLength: 800
+                description: 'Folder hierarchy: up to 8 levels of 1 to 100 characters.'
+              file_name:
+                type: string
+                maxLength: 150
+                description: File-name template with the tokens {tender_reference}, {client_reference}, {source_title},
+                  {original_name} and {n}.
+              format:
+                type: string
+                enum:
+                - original
+                - pdf
+                - pdf_a
+          description: 'Rules per source, a Deliverable key or a document role: its file name template, folder path
+            and required format.'
+        max_file_bytes:
+          type: integer
+          minimum: 1048576
+          description: Largest file the package may hold, in bytes.
+        max_package_bytes:
+          type: integer
+          minimum: 1048576
+          description: Largest package, in bytes.
+        required_forms:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - form_key
+            - title
+            - source
+            properties:
+              form_key:
+                type: string
+                pattern: ^[a-z0-9_]{1,64}$
+              title:
+                type: string
+                maxLength: 200
+              source:
+                type: string
+                description: A Deliverable key of the Tender (deliverable:<key>) or a document role (document_role:<role>).
+                pattern: ^(deliverable|document_role):[a-z0-9_]{1,64}$
+          description: The client's own forms, each with a key, a title and the source that must supply it.
+      description: 'A packaging rule set: file names, folder hierarchy, file-size limits, required formats and required
+        client forms.'
+    ClientCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Display name, unique in the tenant ignoring case.
+        kind:
+          type: string
+          enum:
+          - owner
+          - consultant
+          description: The client's kind.
+        sector:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The client's sector. A Tender that names none takes it.
+          nullable: true
+        region:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The client's region. A Tender that names none takes it.
+          nullable: true
+        portal_url:
+          type: string
+          format: uri
+          pattern: ^https://
+          maxLength: 2048
+          description: The client's tender portal.
+          nullable: true
+        packaging_rules:
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/PackagingRules'
+          nullable: true
+          description: Client Packaging rule set; null when none.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contact'
+          maxItems: 50
+          description: Contacts. Returned to Tender/BD users, Contracts users, the Tender Admin and the Tenant Admin
+            only.
+        correspondence_addresses:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 500
+          maxItems: 10
+          description: Postal or delivery addresses. Returned to Tender/BD users, Contracts users, the Tender Admin
+            and the Tenant Admin only.
+      required:
+      - name
+      - kind
+      description: A new client.
+      additionalProperties: false
+    ClientUpdate:
+      type: object
+      properties:
+        record_version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The version read; a stale value answers 409 OPTIMISTIC_LOCK_CONFLICT.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Display name, unique in the tenant ignoring case.
+        kind:
+          type: string
+          enum:
+          - owner
+          - consultant
+          description: The client's kind.
+        sector:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The client's sector. A Tender that names none takes it.
+          nullable: true
+        region:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The client's region. A Tender that names none takes it.
+          nullable: true
+        portal_url:
+          type: string
+          format: uri
+          pattern: ^https://
+          maxLength: 2048
+          description: The client's tender portal.
+          nullable: true
+        packaging_rules:
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/PackagingRules'
+          nullable: true
+          description: Client Packaging rule set; null when none.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contact'
+          maxItems: 50
+          description: Contacts. Returned to Tender/BD users, Contracts users, the Tender Admin and the Tenant Admin
+            only.
+        correspondence_addresses:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 500
+          maxItems: 10
+          description: Postal or delivery addresses. Returned to Tender/BD users, Contracts users, the Tender Admin
+            and the Tenant Admin only.
+      required:
+      - record_version
+      description: Changes to a client. A list field replaces the whole list.
+      additionalProperties: false
+    Client:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the client.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Display name, unique in the tenant ignoring case.
+        kind:
+          type: string
+          enum:
+          - owner
+          - consultant
+          description: The client's kind.
+        sector:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The client's sector. A Tender that names none takes it.
+          nullable: true
+        region:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The client's region. A Tender that names none takes it.
+          nullable: true
+        portal_url:
+          type: string
+          format: uri
+          pattern: ^https://
+          maxLength: 2048
+          description: The client's tender portal.
+          nullable: true
+        packaging_rules:
+          type: object
+          allOf:
+          - $ref: '#/components/schemas/PackagingRules'
+          nullable: true
+          description: Client Packaging rule set; null when none.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contact'
+          maxItems: 50
+          description: Contacts. Returned to Tender/BD users, Contracts users, the Tender Admin and the Tenant Admin
+            only.
+        correspondence_addresses:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 500
+          maxItems: 10
+          description: Postal or delivery addresses. Returned to Tender/BD users, Contracts users, the Tender Admin
+            and the Tenant Admin only.
+        archived_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the client was archived; null while active.
+        record_version:
+          type: integer
+          format: int64
+          description: The client's version.
+        created_at:
+          type: string
+          format: date-time
+          description: Creation time.
+        updated_at:
+          type: string
+          format: date-time
+          description: Last change.
+      required:
+      - id
+      - name
+      - kind
+      - record_version
+      - created_at
+      - updated_at
+      description: A client record.
+      additionalProperties: false
+    VendorCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Display name, unique in the tenant ignoring case.
+        erp_reference:
+          type: string
+          maxLength: 100
+          description: The vendor's id in the tenant's ERP.
+          nullable: true
+        trade_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 50
+          description: Trades of the tenant's trade list. A retired trade cannot be newly named.
+        client_approvals:
+          type: object
+          additionalProperties:
+            type: string
+            enum:
+            - approved
+            - not_approved
+            - pending_prequalification
+          description: Client id to the vendor's approval status for that client.
+        prequalified_until:
+          type: string
+          format: date
+          nullable: true
+          description: End of the vendor's own prequalification.
+        prequalification_document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          description: Tender Service tenant-level document versions behind the prequalification.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contact'
+          maxItems: 50
+          description: Contacts. Returned to Procurement users and the Tenant Admin only.
+        notes:
+          type: string
+          maxLength: 4000
+          description: Notes. Returned to Procurement users and the Tenant Admin only.
+          nullable: true
+      required:
+      - name
+      description: A new vendor.
+      additionalProperties: false
+    VendorUpdate:
+      type: object
+      properties:
+        record_version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The version read.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Display name, unique in the tenant ignoring case.
+        erp_reference:
+          type: string
+          maxLength: 100
+          description: The vendor's id in the tenant's ERP.
+          nullable: true
+        trade_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 50
+          description: Trades of the tenant's trade list. A retired trade cannot be newly named.
+        client_approvals:
+          type: object
+          additionalProperties:
+            type: string
+            enum:
+            - approved
+            - not_approved
+            - pending_prequalification
+          description: Client id to the vendor's approval status for that client.
+        prequalified_until:
+          type: string
+          format: date
+          nullable: true
+          description: End of the vendor's own prequalification.
+        prequalification_document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          description: Tender Service tenant-level document versions behind the prequalification.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contact'
+          maxItems: 50
+          description: Contacts. Returned to Procurement users and the Tenant Admin only.
+        notes:
+          type: string
+          maxLength: 4000
+          description: Notes. Returned to Procurement users and the Tenant Admin only.
+          nullable: true
+      required:
+      - record_version
+      description: Changes to a vendor. A list field replaces the whole list.
+      additionalProperties: false
+    TradeCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The trade's name, unique in the tenant ignoring case.
+      required:
+      - name
+      description: A new trade.
+      additionalProperties: false
+    TradeUpdate:
+      type: object
+      properties:
+        record_version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The version read.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The trade's name, unique in the tenant ignoring case.
+      required:
+      - record_version
+      - name
+      description: A new name for a trade.
+      additionalProperties: false
+    Trade:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the trade.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The trade's name, unique in the tenant ignoring case.
+        retired_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the trade was retired; null while in use.
+        record_version:
+          type: integer
+          format: int64
+          description: The trade's version.
+        created_at:
+          type: string
+          format: date-time
+          description: Creation time.
+        updated_at:
+          type: string
+          format: date-time
+          description: Last change.
+      required:
+      - id
+      - name
+      - record_version
+      - created_at
+      - updated_at
+      description: A trade of the tenant's trade list.
+      additionalProperties: false
+    VendorTrade:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the trade.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The trade's name, unique in the tenant ignoring case.
+        retired:
+          type: boolean
+          description: Whether the trade is retired.
+      required:
+      - id
+      - name
+      - retired
+      description: A trade a vendor names.
+      additionalProperties: false
+    Vendor:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the vendor.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Display name, unique in the tenant ignoring case.
+        erp_reference:
+          type: string
+          maxLength: 100
+          description: The vendor's id in the tenant's ERP.
+          nullable: true
+        trades:
+          type: array
+          items:
+            $ref: '#/components/schemas/VendorTrade'
+          maxItems: 50
+          description: The vendor's trades, by name.
+        client_approvals:
+          type: object
+          additionalProperties:
+            type: string
+            enum:
+            - approved
+            - not_approved
+            - pending_prequalification
+          description: Client id to the vendor's approval status for that client.
+        prequalified_until:
+          type: string
+          format: date
+          nullable: true
+          description: End of the vendor's own prequalification.
+        prequalification_document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          description: Tender Service tenant-level document versions behind the prequalification.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contact'
+          maxItems: 50
+          description: Contacts. Returned to Procurement users and the Tenant Admin only.
+        notes:
+          type: string
+          maxLength: 4000
+          description: Notes. Returned to Procurement users and the Tenant Admin only.
+          nullable: true
+        archived_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the vendor was archived.
+        record_version:
+          type: integer
+          format: int64
+          description: The vendor's version.
+        created_at:
+          type: string
+          format: date-time
+          description: Creation time.
+        updated_at:
+          type: string
+          format: date-time
+          description: Last change.
+      required:
+      - id
+      - name
+      - trades
+      - client_approvals
+      - prequalification_document_ids
+      - record_version
+      - created_at
+      - updated_at
+      description: A vendor record.
+      additionalProperties: false
+    RecordVersionRequest:
+      type: object
+      properties:
+        record_version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The version read.
+      required:
+      - record_version
+      description: The expected version of a client, vendor or trade.
+      additionalProperties: false
+    LibraryItemCreate:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+          - cv
+          - certificate
+          - financial_statement
+          - project_sheet
+          - policy
+          - standing_qualification
+          - approved_answer
+          description: The item's kind, fixed for its life.
+        owning_department_id:
+          type: string
+          format: uuid
+          description: IAM id of the owning department.
+        client_id:
+          type: string
+          format: uuid
+          description: The client a standing qualification holds with; standing qualifications only.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Title of this version.
+        summary:
+          type: string
+          maxLength: 2000
+          description: Summary. Stored encrypted.
+        answer_text:
+          type: string
+          maxLength: 50000
+          description: An approved answer's text. Stored encrypted.
+        valid_until:
+          type: string
+          format: date
+          description: Validity end. Exactly one of valid_until and review_by.
+        review_by:
+          type: string
+          format: date
+          description: Review-by date, when there is no validity end.
+        document_version_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          description: Tender Service tenant-level document versions behind this version.
+      required:
+      - kind
+      - owning_department_id
+      - title
+      description: A new library item and its first version.
+      additionalProperties: false
+    LibraryVersionCreate:
+      type: object
+      properties:
+        expected_version_no:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The current version number read.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Title of this version.
+        summary:
+          type: string
+          maxLength: 2000
+          description: Summary. Stored encrypted.
+        answer_text:
+          type: string
+          maxLength: 50000
+          description: An approved answer's text. Stored encrypted.
+        valid_until:
+          type: string
+          format: date
+          description: Validity end. Exactly one of valid_until and review_by.
+        review_by:
+          type: string
+          format: date
+          description: Review-by date, when there is no validity end.
+        document_version_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          description: Tender Service tenant-level document versions behind this version.
+      required:
+      - expected_version_no
+      - title
+      description: A new version of a library item.
+      additionalProperties: false
+    LibraryRetireRequest:
+      type: object
+      properties:
+        expected_version_no:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The current version number read.
+      required:
+      - expected_version_no
+      description: Retires or returns an item.
+      additionalProperties: false
+    LibraryVersion:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the version; citations hold it.
+        item_id:
+          type: string
+          format: uuid
+          description: Id of the item.
+        version_no:
+          type: integer
+          minimum: 1
+          description: Version number.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Title of this version.
+        summary:
+          type: string
+          maxLength: 2000
+          description: Summary. Stored encrypted.
+          nullable: true
+        answer_text:
+          type: string
+          maxLength: 50000
+          description: An approved answer's text. Stored encrypted.
+          nullable: true
+        valid_until:
+          type: string
+          format: date
+          description: Validity end. Exactly one of valid_until and review_by.
+          nullable: true
+        review_by:
+          type: string
+          format: date
+          description: Review-by date, when there is no validity end.
+          nullable: true
+        document_version_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          description: Tender Service tenant-level document versions behind this version.
+        retired:
+          type: boolean
+          description: True on a version that retires the item.
+        recorded_by_subject_id:
+          type: string
+          format: uuid
+          description: The person who recorded the version.
+        created_at:
+          type: string
+          format: date-time
+          description: When the version was recorded.
+      required:
+      - id
+      - item_id
+      - version_no
+      - title
+      - document_version_ids
+      - retired
+      - recorded_by_subject_id
+      - created_at
+      description: One immutable version of a library item.
+      additionalProperties: false
+    LibraryItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the item.
+        kind:
+          type: string
+          enum:
+          - cv
+          - certificate
+          - financial_statement
+          - project_sheet
+          - policy
+          - standing_qualification
+          - approved_answer
+          description: The item's kind, fixed for its life.
+        owning_department_id:
+          type: string
+          format: uuid
+          description: IAM id of the owning department.
+        client_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The client of a standing qualification.
+        source_content_version_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The Section content version an approved answer was promoted from.
+        source_tender_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The Tender of that content version.
+        retired:
+          type: boolean
+          description: Whether the current version retires the item.
+        expires_on:
+          type: string
+          format: date
+          description: The current validity end, or the review-by date.
+        expired:
+          type: boolean
+          description: Whether expires_on is before today in UTC.
+        version:
+          $ref: '#/components/schemas/LibraryVersion'
+      required:
+      - id
+      - kind
+      - owning_department_id
+      - retired
+      - expires_on
+      - expired
+      - version
+      description: A library item with one of its versions.
+      additionalProperties: false
+    LibraryExpiryItem:
+      type: object
+      properties:
+        item_id:
+          type: string
+          format: uuid
+          description: Id of the item.
+        kind:
+          type: string
+          enum:
+          - cv
+          - certificate
+          - financial_statement
+          - project_sheet
+          - policy
+          - standing_qualification
+          - approved_answer
+          description: The item's kind, fixed for its life.
+        owning_department_id:
+          type: string
+          format: uuid
+          description: Owning department.
+        title:
+          type: string
+          description: Current title.
+        version_no:
+          type: integer
+          description: Current version number.
+        expires_on:
+          type: string
+          format: date
+          description: Validity end or review-by date.
+        expired:
+          type: boolean
+          description: Already past.
+      required:
+      - item_id
+      - kind
+      - owning_department_id
+      - title
+      - version_no
+      - expires_on
+      - expired
+      description: An item on the expiry work list.
+      additionalProperties: false
+    ClientPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Client'
+          description: The page's items.
+        next_cursor:
+          type: string
+          description: Cursor of the next page; null on the last.
+          nullable: true
+      required:
+      - items
+      - next_cursor
+      description: A page of Client items.
+      additionalProperties: false
+    VendorPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Vendor'
+          description: The page's items.
+        next_cursor:
+          type: string
+          description: Cursor of the next page; null on the last.
+          nullable: true
+      required:
+      - items
+      - next_cursor
+      description: A page of Vendor items.
+      additionalProperties: false
+    TradePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Trade'
+          description: The page's items.
+        next_cursor:
+          type: string
+          description: Cursor of the next page; null on the last.
+          nullable: true
+      required:
+      - items
+      - next_cursor
+      description: A page of Trade items.
+      additionalProperties: false
+    LibraryItemPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LibraryItem'
+          description: The page's items. Each version leaves out summary and answer_text.
+        next_cursor:
+          type: string
+          description: Cursor of the next page; null on the last.
+          nullable: true
+      required:
+      - items
+      - next_cursor
+      description: A page of LibraryItem items.
+      additionalProperties: false
+    LibraryVersionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LibraryVersion'
+          description: The page's items.
+        next_cursor:
+          type: string
+          description: Cursor of the next page; null on the last.
+          nullable: true
+      required:
+      - items
+      - next_cursor
+      description: A page of LibraryVersion items.
+      additionalProperties: false
+    LibraryExpiryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LibraryExpiryItem'
+          description: The page's items.
+        next_cursor:
+          type: string
+          description: Cursor of the next page; null on the last.
+          nullable: true
+      required:
+      - items
+      - next_cursor
+      description: A page of LibraryExpiryItem items.
+      additionalProperties: false
+    ContactPrivacyRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+          description: The person's email address.
+        basis:
+          type: string
+          enum:
+          - data_subject_request
+          - legal_instruction
+          description: The legal ground of the request.
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: External ticket reference, naming no person.
+      required:
+      - email
+      - basis
+      - reference
+      description: Names the person of a privacy request.
+      additionalProperties: false
+    ContactErasureResult:
+      type: object
+      properties:
+        erased:
+          type: array
+          items:
+            type: object
+            properties:
+              record_kind:
+                type: string
+                enum:
+                - client
+                - vendor
+                description: Which record.
+              record_id:
+                type: string
+                format: uuid
+                description: Id of the record.
+            required:
+            - record_kind
+            - record_id
+            description: A client or vendor touched by the request.
+            additionalProperties: false
+          description: Records whose contact was erased.
+      required:
+      - erased
+      description: The result of a contact erasure.
+      additionalProperties: false
+    ContactAccessResult:
+      type: object
+      properties:
+        records:
+          type: array
+          items:
+            type: object
+            properties:
+              record_kind:
+                type: string
+                enum:
+                - client
+                - vendor
+                description: Which record.
+              record_id:
+                type: string
+                format: uuid
+                description: Id of the record.
+              record_name:
+                type: string
+                description: Name of the client or vendor.
+              contact:
+                $ref: '#/components/schemas/Contact'
+            required:
+            - record_kind
+            - record_id
+            - record_name
+            - contact
+            description: A record naming the person.
+            additionalProperties: false
+          description: Every record naming the person.
+      required:
+      - records
+      description: The result of a contact access request.
+      additionalProperties: false
+    LibraryPromotionCreate:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+          - approved_answer
+          description: Always approved_answer.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Title of this version.
+        text:
+          type: string
+          maxLength: 50000
+          description: The approved content's text.
+        owning_department_id:
+          type: string
+          format: uuid
+          description: Owning department.
+        valid_until:
+          type: string
+          format: date
+          description: Validity end. Exactly one of valid_until and review_by.
+        review_by:
+          type: string
+          format: date
+          description: Review-by date, when there is no validity end.
+        source_content_version_id:
+          type: string
+          format: uuid
+          description: The approved Section content version.
+        source_tender_id:
+          type: string
+          format: uuid
+          description: Its Tender.
+        requested_by_user_id:
+          type: string
+          format: uuid
+          description: The approver who promoted it.
+      required:
+      - kind
+      - title
+      - text
+      - owning_department_id
+      - source_content_version_id
+      - source_tender_id
+      - requested_by_user_id
+      description: A promotion from the Tender Service (contract §4.1).
+      additionalProperties: false
+    LibraryPromotionResult:
+      type: object
+      properties:
+        item_id:
+          type: string
+          format: uuid
+          description: Id of the item.
+        version_id:
+          type: string
+          format: uuid
+          description: Id of its first version.
+        version_no:
+          type: integer
+          description: Always 1.
+      required:
+      - item_id
+      - version_id
+      - version_no
+      description: The promoted item.
+      additionalProperties: false
+    ClientMatchRequest:
+      type: object
+      properties:
+        address:
+          type: string
+          format: email
+          maxLength: 320
+          description: The mail sender's address.
+      required:
+      - address
+      description: A sender address to match.
+      additionalProperties: false
+    ClientMatchResult:
+      type: object
+      properties:
+        client_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 2
+          description: Active clients with a contact of that address; at most two.
+      required:
+      - client_ids
+      description: The matching clients.
+      additionalProperties: false
+    RecordsCompanyClientChangedItem:
+      type: object
+      required:
+      - type
+      - client_id
+      - record_version
+      - restore_epoch
+      - name
+      - kind
+      properties:
+        type:
+          type: string
+          enum:
+          - CompanyClientChanged
+          description: The event type this item has the payload of.
+        client_id:
+          type: string
+          format: uuid
+          description: Id of the Client.
+        record_version:
+          type: integer
+          format: int64
+          description: The client's version after this change. It rises by one with each change within a restore
+            epoch.
+        restore_epoch:
+          type: integer
+          minimum: 1
+          description: The Company Records Service's restore epoch when the event was written. It rises with each
+            restore of that service's database.
+        name:
+          type: string
+          description: Display name.
+        kind:
+          type: string
+          enum:
+          - owner
+          - consultant
+          description: The kind of record.
+        sector:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The client's sector. Null when the client has none. A Tender that names no sector takes it.
+          nullable: true
+        region:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The client's region. Null when the client has none. A Tender that names no region takes it.
+          nullable: true
+        packaging_rules:
+          type: object
+          additionalProperties: true
+          description: The client's Client Packaging rule set. Null when the client has none.
+          nullable: true
+        archived_at:
+          type: string
+          format: date-time
+          description: When the record was archived.
+          nullable: true
+      description: Payload of `CompanyClientChanged`.
+    RecordsCompanyVendorChangedItem:
+      type: object
+      required:
+      - type
+      - vendor_id
+      - record_version
+      - restore_epoch
+      - name
+      - client_approvals
+      - prequalification_document_ids
+      properties:
+        type:
+          type: string
+          enum:
+          - CompanyVendorChanged
+          description: The event type this item has the payload of.
+        vendor_id:
+          type: string
+          format: uuid
+          description: Id of the Vendor.
+        record_version:
+          type: integer
+          format: int64
+          description: The vendor's version after this change. It rises by one with each change within a restore
+            epoch.
+        restore_epoch:
+          type: integer
+          minimum: 1
+          description: The Company Records Service's restore epoch when the event was written. It rises with each
+            restore of that service's database.
+        name:
+          type: string
+          description: Display name.
+        client_approvals:
+          type: object
+          additionalProperties:
+            type: string
+            enum:
+            - approved
+            - not_approved
+            - pending_prequalification
+          description: Client id to approved, not_approved or pending_prequalification.
+        prequalified_until:
+          type: string
+          format: date
+          description: End of the Vendor's own prequalification. Null when none.
+          nullable: true
+        prequalification_document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Tender Service tenant-level document versions behind the vendor's prequalification.
+        archived_at:
+          type: string
+          format: date-time
+          description: When the record was archived.
+          nullable: true
+      description: Payload of `CompanyVendorChanged`.
+    RecordsCompanyLibraryItemVersionedItem:
+      type: object
+      required:
+      - type
+      - item_id
+      - version_id
+      - version_no
+      - restore_epoch
+      - kind
+      - document_version_ids
+      - retired
+      properties:
+        type:
+          type: string
+          enum:
+          - CompanyLibraryItemVersioned
+          description: The event type this item has the payload of.
+        item_id:
+          type: string
+          format: uuid
+          description: Id of the item.
+        version_id:
+          type: string
+          format: uuid
+          description: Id of the version.
+        version_no:
+          type: integer
+          minimum: 1
+          description: Version number, starting at 1.
+        restore_epoch:
+          type: integer
+          minimum: 1
+          description: The Company Records Service's restore epoch when the event was written. It rises with each
+            restore of that service's database.
+        kind:
+          type: string
+          enum:
+          - cv
+          - certificate
+          - financial_statement
+          - project_sheet
+          - policy
+          - standing_qualification
+          - approved_answer
+          description: The kind of record.
+        client_id:
+          type: string
+          format: uuid
+          description: Id of the Client.
+          nullable: true
+        valid_until:
+          type: string
+          format: date
+          description: Validity end of the library item version, where one applies.
+          nullable: true
+        review_by:
+          type: string
+          format: date
+          description: The review date set when there is no validity end.
+          nullable: true
+        document_version_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Tender Service tenant-level document versions behind this version.
+        retired:
+          type: boolean
+          description: True on a version that retires the item. The item is retired when its highest version has
+            true.
+      description: Payload of `CompanyLibraryItemVersioned`.
+    RecordsPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/RecordsCompanyClientChangedItem'
+            - $ref: '#/components/schemas/RecordsCompanyVendorChangedItem'
+            - $ref: '#/components/schemas/RecordsCompanyLibraryItemVersionedItem'
+            discriminator:
+              propertyName: type
+              mapping:
+                CompanyClientChanged: '#/components/schemas/RecordsCompanyClientChangedItem'
+                CompanyVendorChanged: '#/components/schemas/RecordsCompanyVendorChangedItem'
+                CompanyLibraryItemVersioned: '#/components/schemas/RecordsCompanyLibraryItemVersionedItem'
+          maxItems: 500
+          description: Clients, then vendors, then library versions.
+        next_cursor:
+          type: string
+          description: Cursor of the next page; null on the last.
+          nullable: true
+        restore_epoch:
+          type: integer
+          minimum: 1
+          description: The epoch current when the page was read.
+      required:
+      - items
+      - next_cursor
+      - restore_epoch
+      description: A page of the records read (contract §4.3).
+      additionalProperties: false
+    Problem:
+      type: object
+      description: RFC 9457 problem document of the platform HTTP library.
+      properties:
+        type:
+          type: string
+          description: Problem type URI.
+        title:
+          type: string
+          description: Short summary.
+        status:
+          type: integer
+          description: HTTP status.
+        detail:
+          type: string
+          description: Explanation.
+        instance:
+          type: string
+          description: The request path.
+        traceId:
+          type: string
+          description: Trace id.
+        errorCode:
+          type: string
+          description: Machine-readable code.
+        tenantId:
+          type: string
+          description: The tenant.
+        timestamp:
+          type: string
+          format: date-time
+          description: When the error happened.
+        validationErrors:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+          description: Field errors.
+      required:
+      - type
+      - title
+      - status
+      - errorCode
+  headers:
+    IdempotentReplayed:
+      description: true when the answer replays an earlier request with the same key; the body is the record as
+        it stands now.
+      schema:
+        type: boolean
+  securitySchemes:
+    GatewayTenantContext:
+      type: apiKey
+      in: header
+      name: x-tenant-id
+      description: Tenant id injected by the gateway.
+    UserContext:
+      type: apiKey
+      in: header
+      name: x-user-id
+      description: Acting user id injected by the gateway.
+    InternalServiceAuth:
+      type: apiKey
+      in: header
+      name: x-tenant-roles
+      description: iam-system for a system caller on the mesh; the mesh identity is checked by the AuthorizationPolicy.

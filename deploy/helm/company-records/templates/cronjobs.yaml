@@ -1,0 +1,37 @@
+{{- /*
+One CronJob per entry of cronjobs (LLD §7.1): named company-records-<name> with hyphens, concurrencyPolicy Forbid,
+restartPolicy Never, backoffLimit 0, startingDeadlineSeconds equal to the interval, schedules in UTC. A suspended entry
+is rendered and does not run. A failed run is followed by the next scheduled run.
+*/ -}}
+{{- range $name := keys .Values.cronjobs | sortAlpha }}
+{{- $cj := index $.Values.cronjobs $name }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: company-records-{{ include "cr.jobKebab" $name }}
+  labels:
+    {{- include "cr.commonLabels" $ | nindent 4 }}
+    app.kubernetes.io/name: company-records
+    app.kubernetes.io/component: job
+    company-records.bcbp-solutions.com/job: {{ include "cr.jobKebab" $name }}
+spec:
+  schedule: {{ $cj.schedule | quote }}
+  timeZone: Etc/UTC
+  suspend: {{ $cj.suspend | default false }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: {{ $cj.intervalSeconds }}
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: company-records
+        app.kubernetes.io/component: job
+        company-records.bcbp-solutions.com/job: {{ include "cr.jobKebab" $name }}
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ $cj.activeDeadlineSeconds }}
+      template:
+        {{- include "cr.jobPodTemplate" (dict "root" $ "name" $name "cj" $cj) | nindent 8 }}
+{{- end }}

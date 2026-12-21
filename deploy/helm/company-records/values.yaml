@@ -1,0 +1,266 @@
+# Company Records Service chart values. The values of LLD §8.1 keep the names the table gives them; env, secrets,
+# serviceAccounts, cronjobs, network, mesh peers and the monitoring blocks are what the chart needs beyond that table.
+# Overlay one of values-dev.yaml, values-staging.yaml or values-prod.yaml:
+#   helm upgrade --install company-records deploy/helm/company-records -n tender-app \
+#     -f values.yaml -f values-<env>.yaml --set image.digest=sha256:...
+
+# The signed image, pinned by digest. Set by the pipeline.
+image:
+  repository: ghcr.io/bcbp-solutions-fzc-llc/company-records
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# HorizontalPodAutoscaler bounds (CPU at 70 percent, memory at 80 percent). min == max disables the autoscaler.
+replicas:
+  min: 2
+  max: 6
+
+# PodDisruptionBudget. 0 renders none (development and staging).
+pdb:
+  minAvailable: 1
+
+# Per pod, until measured.
+resources:
+  requests: { cpu: 250m, memory: 256Mi }
+  limits: { cpu: "1", memory: 512Mi }
+
+# Spread across availability zones. An empty topologyKey renders no constraint.
+topologySpread:
+  topologyKey: topology.kubernetes.io/zone
+  maxSkew: 1
+
+# The application port, which also serves the probes, and the metrics port.
+port: 8080
+metricsPort: 9090
+
+# Mounted secret files: the pooler URLs of the API, relay and audit delivery pools, the CronJob pool, and the direct URL of
+# the migration Job. Each path is <directory>/<key>: the Secret named in secrets.<credential>.secretName is mounted at
+# the directory, and its key is the file name.
+database:
+  urlFile: /var/run/secrets/company-records/database/url
+  relayUrlFile: /var/run/secrets/company-records/relay-database/url
+  auditUrlFile: /var/run/secrets/company-records/audit-database/url
+  jobUrlFile: /var/run/secrets/company-records/job-database/url
+  migrationUrlFile: /var/run/secrets/company-records/migration-database/url
+
+# The key service. The Kubernetes-auth role needs encrypt, decrypt, hmac, a read of the tenant keys and auth/token/renew-self
+# (LLD §6.2 item 3). caFile is the certificate authority of OpenBao, mounted from secrets.openbaoCa.
+openbao:
+  addr: ""
+  authRole: company-records
+  caFile: /var/run/secrets/company-records/openbao-ca/ca.crt
+transit:
+  mount: transit
+  erasureKeyTemplate: "tender-erasure-{tenant_id}"
+  # One OpenBao attempt, above the library's default of 1 s until a load test at 1 s shows the default holds, and the
+  # library's retries (LLD §6.2 item 8).
+  timeout: 2s
+  retries: 1
+epoch:
+  kvPath: company-records/restore-epoch
+
+# Peer addresses.
+tender:
+  baseUrl: ""
+catalog:
+  baseUrl: ""
+auditLog:
+  baseUrl: ""
+pushgateway:
+  url: ""
+otel:
+  endpoint: ""
+
+events:
+  topicArn: ""
+
+freshAuthMaxAgeSeconds: 900
+shutdownGraceSeconds: 25
+
+# The Kubernetes Secret behind each file above. Which workload mounts which: the API holds database, relayDatabase and
+# auditDatabase; a CronJob holds the one its pool uses; the migration Job holds migrationDatabase; the restore repair Job
+# holds database.
+secrets:
+  database: { secretName: company-records-db-app }
+  relayDatabase: { secretName: company-records-db-relay }
+  auditDatabase: { secretName: company-records-db-audit }
+  jobDatabase: { secretName: company-records-db-job }
+  migrationDatabase: { secretName: company-records-db-migration }
+  openbaoCa: { secretName: company-records-openbao-ca }
+
+# Other variables of the binaries (internal/config). An empty value is left unset, so the binary's default applies or its
+# required-variable check stops it naming the variable. APP_ENV is required.
+env:
+  SERVICE_NAME: company-records
+  OBSERVABILITY_DOMAIN: tender_management
+  APP_ENV: ""
+  LOG_LEVEL: info
+  OTEL_TRACES_SAMPLER_ARG: "0.1"
+  AWS_REGION: ""
+  SCHEMA_REGISTRY_NAME: companyrecords-events
+  PG_BOUNCER_MODE: "true"
+  PG_STATEMENT_TIMEOUT: 5s
+  PG_LOCK_TIMEOUT: 2s
+  TENDER_TIMEOUT: 1s
+  CATALOG_TIMEOUT: 1s
+
+# ServiceAccounts and their AWS role ARNs. company-records serves the API, the CronJobs and the restore repair Job;
+# company-records-migrator serves the migration Job. An empty roleArn renders no IRSA annotation.
+serviceAccounts:
+  api:
+    name: company-records
+    roleArn: ""
+  migrator:
+    name: company-records-migrator
+    roleArn: ""
+
+# Scheduled workloads of LLD §7.1, each running `jobs <name>`. Schedules are UTC. intervalSeconds is pushed as
+# job_interval_seconds and sets startingDeadlineSeconds; staleAfterSeconds is pushed as job_stale_after_seconds.
+# suspend true renders the CronJob without running it. openbao true mounts the CA of OpenBao and sets OPENBAO_CA_FILE for
+# a job that reaches the key service; the OpenBao address, role and transit settings come from the values above.
+cronjobs:
+  idempotency_prune:
+    credential: jobDatabase
+    schedule: "0 * * * *"
+    suspend: false
+    activeDeadlineSeconds: 3000
+    staleAfterSeconds: 10800
+    intervalSeconds: 3600
+  outbox_prune:
+    credential: relayDatabase
+    schedule: "0 3 * * *"
+    suspend: false
+    activeDeadlineSeconds: 3600
+    staleAfterSeconds: 93600
+    intervalSeconds: 86400
+  contact_rehash:
+    credential: jobDatabase
+    schedule: "0 4 * * *"
+    suspend: false
+    openbao: true
+    activeDeadlineSeconds: 14400
+    staleAfterSeconds: 93600
+    intervalSeconds: 86400
+
+# The restore repair Job of the restore runbook (LLD §9.1 steps 4 and 5): a one-off Job, not a CronJob. Off by default;
+# the runbook renders it with --set restoreRepair.enabled=true and --set restoreRepair.restorePoint=<time>.
+restoreRepair:
+  enabled: false
+  activeDeadlineSeconds: 86400
+  # The restore point as an RFC 3339 time, set by the runbook when it renders the Job (LLD §9.1 step 3).
+  restorePoint: ""
+
+# Job and migration resource classes.
+jobResources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 256Mi }
+
+# Migration hook Job (LLD §8.1 item 4).
+migrations:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+
+# Mesh (LLD §6.3). enabled false (development without Istio) skips the AuthorizationPolicies, VirtualServices and
+# DestinationRules. Each caller is "<namespace>/<service account>"; the chart renders it as the mesh principal in the
+# AuthorizationPolicy and in the CALLER_* variable the handler compares.
+mesh:
+  enabled: true
+  trustDomain: cluster.local
+  callers:
+    gateway: ""
+    tenderService: tender-app/tender-service
+    tenderDeparture: tender-app/tender-departure
+    metricsScraper: ""
+  # Peers: host and port for the VirtualService and DestinationRule, namespace and podLabel (its
+  # app.kubernetes.io/name) for the NetworkPolicy egress, and the workloads that call it: "api" or a job name.
+  peers:
+    - name: tender-service
+      host: tender-service.tender-app.svc.cluster.local
+      port: 8080
+      namespace: tender-app
+      podLabel: tender-service
+      workloads: [api, restore_repair]
+    - name: catalog
+      host: iam-catalog-admin.iam.svc.cluster.local
+      port: 8080
+      namespace: iam
+      podLabel: iam-catalog-admin
+      workloads: [api]
+    - name: audit-log
+      host: iam-audit-log.iam.svc.cluster.local
+      port: 8080
+      namespace: iam
+      podLabel: iam-audit-log
+      workloads: [api, restore_repair]
+    - name: openbao
+      host: openbao.openbao.svc.cluster.local
+      port: 8200
+      namespace: openbao
+      podLabel: openbao
+      workloads: [api, contact_rehash, restore_repair]
+  outlier:
+    consecutive5xxErrors: 5
+    interval: 10s
+    baseEjectionTime: 30s
+    maxEjectionPercent: 100
+  connectionPool:
+    maxConcurrentRequests: 200
+    maxPendingRequests: 100
+
+# NetworkPolicy (LLD §6.3). A NetworkPolicy cannot name a host: the pooler, the database and the AWS endpoints (SNS and
+# STS) go through the CIDRs listed here.
+network:
+  egressCidrs:
+    database: []
+    databaseDirect: []
+    awsEndpoints: []
+  # Pod labels of each admitted caller, beside its namespace from mesh.callers.
+  callerPodLabels:
+    gateway: {}
+    tenderService:
+      app.kubernetes.io/name: tender-service
+    tenderDeparture:
+      app.kubernetes.io/name: tender-departure
+    metricsScraper: {}
+  dns:
+    namespace: kube-system
+    podLabels:
+      k8s-app: kube-dns
+  istiod:
+    namespace: istio-system
+    podLabels:
+      app: istiod
+  traceCollector:
+    namespace: observability
+    podLabels:
+      app.kubernetes.io/name: opentelemetry-collector
+  pushgateway:
+    namespace: monitoring
+    podLabels:
+      app.kubernetes.io/name: prometheus-pushgateway
+    port: 9091
+
+# Ships files/company_records_alerts.yaml as a PrometheusRule.
+prometheusRule:
+  enabled: true
+  additionalLabels: {}
+
+# Scrapes the metrics port of the API Deployment.
+serviceMonitor:
+  enabled: true
+  interval: 30s
+  scrapeTimeout: 10s
+  additionalLabels: {}
+
+# Pushgateway scrape: honor_labels and only series whose service label is company-records.
+pushgatewayScrape:
+  enabled: true
+  interval: 30s
+  serviceLabels:
+    app.kubernetes.io/name: prometheus-pushgateway
+  port: http
+
+nodeSelector: {}
+tolerations: []

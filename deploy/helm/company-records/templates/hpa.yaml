@@ -1,0 +1,32 @@
+{{- /*
+API autoscaler on CPU at 70 percent and memory at 80 percent (LLD §8.1). Rendered when replicas.max > replicas.min.
+*/ -}}
+{{- if gt (int .Values.replicas.max) (int .Values.replicas.min) }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: company-records
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+    {{- include "cr.apiSelector" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: company-records
+  minReplicas: {{ .Values.replicas.min }}
+  maxReplicas: {{ .Values.replicas.max }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+{{- end }}

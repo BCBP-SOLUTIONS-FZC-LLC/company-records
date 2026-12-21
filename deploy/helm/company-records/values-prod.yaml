@@ -1,0 +1,50 @@
+# Production overlay. Merge after values.yaml:
+#   helm upgrade --install company-records deploy/helm/company-records -n tender-app \
+#     -f values.yaml -f values-prod.yaml --set image.digest=sha256:...
+# The API runs 2 to 6 replicas with a disruption budget of minAvailable 1 (LLD §8.1). Values marked "confirm" are
+# placeholders until the environment's owners supply them.
+
+replicas:
+  min: 2
+  max: 6
+pdb:
+  minAvailable: 1
+
+env:
+  APP_ENV: prod
+  LOG_LEVEL: info
+  OTEL_TRACES_SAMPLER_ARG: "0.1"
+  AWS_REGION: ap-south-1
+
+openbao:
+  addr: https://openbao.openbao.svc.cluster.local:8200   # confirm: Platform
+tender:
+  baseUrl: http://tender-service.tender-app.svc.cluster.local:8080
+catalog:
+  baseUrl: http://iam-catalog-admin.iam.svc.cluster.local:8080
+auditLog:
+  baseUrl: http://iam-audit-log.iam.svc.cluster.local:8080
+pushgateway:
+  url: http://prometheus-pushgateway.monitoring.svc.cluster.local:9091
+otel:
+  endpoint: http://otel-collector.observability.svc.cluster.local:4317
+events:
+  topicArn: arn:aws:sns:ap-south-1:000000000000:companyrecords-events   # confirm account
+
+serviceAccounts:
+  api: { roleArn: "arn:aws:iam::000000000000:role/company-records-prod" }                # confirm account
+  migrator: { roleArn: "arn:aws:iam::000000000000:role/company-records-migrator-prod" }
+
+mesh:
+  callers:
+    gateway: gateway/envoy-gateway                 # confirm
+    metricsScraper: monitoring/prometheus          # confirm
+
+network:
+  egressCidrs:
+    database: ["10.10.0.0/24"]         # confirm: pooler subnet
+    databaseDirect: ["10.10.0.0/24"]   # confirm: the database's direct address, migration Job only
+    awsEndpoints: ["10.10.2.0/24"]     # confirm: VPC endpoints of SNS and STS
+  callerPodLabels:
+    gateway: { app.kubernetes.io/name: envoy }
+    metricsScraper: { app.kubernetes.io/name: prometheus }
