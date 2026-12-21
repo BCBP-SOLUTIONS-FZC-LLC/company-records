@@ -51,6 +51,12 @@ func TestIsDepartmentApprover_NamesTheDepartmentConcerned(t *testing.T) {
 	assert.False(t, IsDepartmentApprover(id, uuid.New()))
 }
 
+func TestIsDepartmentApprover_AZeroDepartmentAdmitsNobody(t *testing.T) {
+	id := identity.Identity{Departments: map[uuid.UUID]identity.Level{uuid.Nil: identity.LevelApprover}}
+
+	assert.False(t, IsDepartmentApprover(id, uuid.Nil), "an approver entry for the zero id approves nothing")
+}
+
 func TestClientMaintainersAreTenderBDMembersAndTheTenderAdmin(t *testing.T) {
 	sys := SystemDepartments{TenderBD: uuid.New(), Procurement: uuid.New(), Contracts: uuid.New()}
 	member := func(dept uuid.UUID) identity.Identity {

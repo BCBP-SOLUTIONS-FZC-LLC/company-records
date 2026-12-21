@@ -294,6 +294,27 @@ func TestRawAnswerCutShortIsUnavailable(t *testing.T) {
 	assert.ErrorContains(t, err, "read answer")
 }
 
+func TestRawAnswerOverItsLimitIsRefusedNotCut(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte(strings.TrimPrefix(r.URL.Path, "/")))
+	}))
+	defer srv.Close()
+	c := New("img", srv.URL, nil)
+
+	var atLimit []byte
+	require.NoError(t, c.Do(context.Background(), Call{Method: http.MethodGet, Path: "/0123456789", Caller: Workload, Timeout: time.Second, MaxBytes: 10, Response: &atLimit}))
+	assert.Equal(t, []byte("0123456789"), atLimit, "an answer of exactly the limit is read whole")
+
+	var over []byte
+	err := c.Do(context.Background(), Call{Method: http.MethodGet, Path: "/0123456789a", Caller: Workload, Timeout: time.Second, Retries: 1, MaxBytes: 10, Response: &over})
+	require.ErrorIs(t, err, ErrAnswerTooLarge, "an answer past the limit is an error, never a cut copy")
+	assert.NotErrorIs(t, err, ErrUnavailable, "a peer that answers too much is not retried as an outage")
+	assert.Nil(t, over, "no part of an answer past the limit is kept")
+	assert.Equal(t, int32(2), calls.Load(), "one call at the limit, one past it, with no retry")
+}
+
 func TestRawAnswerCutShortIsRetriedLikeATransportFailure(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
