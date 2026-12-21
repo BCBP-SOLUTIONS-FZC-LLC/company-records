@@ -319,7 +319,10 @@ func setIdentity(ctx context.Context, h http.Header, call Call) {
 		return
 	}
 	if call.Caller == System || call.Caller == SystemInternal || id.System {
-		h.Set(gincommon.HeaderUserID, identity.SystemUser)
+		// A call that names its own actor keeps it: Audit Log's read is made as the service account (LLD §7.1 item 6).
+		if h.Get(gincommon.HeaderUserID) == "" {
+			h.Set(gincommon.HeaderUserID, identity.SystemUser)
+		}
 		h.Set(gincommon.HeaderTenantRoles, identity.SystemUser)
 		if call.Caller != SystemInternal {
 			h.Set(gincommon.HeaderTenantID, call.Tenant.String())

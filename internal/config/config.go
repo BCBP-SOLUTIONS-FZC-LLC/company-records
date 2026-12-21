@@ -45,6 +45,8 @@ type Config struct {
 	Transit  Transit
 	Callers  Callers
 	Audit    auditconfig.Config
+	// RestorePoint is the instant the database was restored to, read by the restore repair Job only (LLD §9.1 step 4).
+	RestorePoint time.Time
 }
 
 type Process struct {
@@ -128,8 +130,10 @@ func Load(workload Workload, src Source) (*Config, error) {
 	cfg.Peers = loadPeers(r, workload)
 	cfg.Transit = loadTransit(r, workload)
 	cfg.Callers = loadCallers(r, workload)
+	cfg.RestorePoint = loadRestorePoint(r)
 	err := r.err()
-	if workload == API {
+	// A job writes audit entries and reads Audit Log as the restore repair does (LLD §7.1 item 6).
+	if workload == API || workload == Jobs {
 		audit, auditErr := auditconfig.FromLookup("", func(name string) (string, bool) {
 			v, ok := src(name)
 			if name == auditconfig.EnvSourceService && strings.TrimSpace(v) == "" {
@@ -144,6 +148,21 @@ func Load(workload Workload, src Source) (*Config, error) {
 		return nil, err
 	}
 	return cfg, nil
+}
+
+// loadRestorePoint reads the restore point the runbook gives the restore repair Job (LLD §9.1 step 4). Another job
+// sets none, and the repair command refuses to run without it.
+func loadRestorePoint(r *reader) time.Time {
+	raw, ok := r.raw("RESTORE_POINT")
+	if !ok {
+		return time.Time{}
+	}
+	at, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		r.invalid = append(r.invalid, "RESTORE_POINT (an RFC 3339 time)")
+		return time.Time{}
+	}
+	return at.UTC()
 }
 
 func loadProcess(r *reader, w Workload) Process {

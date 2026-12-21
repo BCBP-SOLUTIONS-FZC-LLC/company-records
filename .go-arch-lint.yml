@@ -45,6 +45,8 @@ components:
       - internal/adapter/outbound/postgres/vendors/sqlcgen
   tender:
     in: internal/adapter/outbound/tender
+  auditlog:
+    in: internal/adapter/outbound/auditlog
   eventbus:
     in: internal/adapter/outbound/eventbus
   metrics:
@@ -128,6 +130,11 @@ deps:
       - peer
       - port
   tender:
+    anyVendorDeps: true
+    mayDependOn:
+      - peer
+      - port
+  auditlog:
     anyVendorDeps: true
     mayDependOn:
       - peer

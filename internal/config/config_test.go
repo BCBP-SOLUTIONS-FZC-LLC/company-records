@@ -241,6 +241,42 @@ func TestLoadRequiresPerWorkload(t *testing.T) {
 	assert.Equal(t, SecretFile("/secrets/migrate"), cfg.Database.MigrationURLFile)
 }
 
+func TestLoadRestorePointIsReadAsAnRFC3339Time(t *testing.T) {
+	env := jobsEnv()
+	env["RESTORE_POINT"] = "2030-05-06T07:08:09.5+02:00"
+
+	cfg, err := Load(Jobs, MapSource(env))
+
+	require.NoError(t, err)
+	assert.True(t, time.Date(2030, 5, 6, 5, 8, 9, 500_000_000, time.UTC).Equal(cfg.RestorePoint), cfg.RestorePoint)
+}
+
+func TestLoadRestorePointIsOptionalAndRefusedByNameWhenMalformed(t *testing.T) {
+	cfg, err := Load(Jobs, MapSource(jobsEnv()))
+	require.NoError(t, err)
+	assert.True(t, cfg.RestorePoint.IsZero())
+
+	env := jobsEnv()
+	env["RESTORE_POINT"] = "yesterday"
+	_, err = Load(Jobs, MapSource(env))
+
+	require.ErrorIs(t, err, ErrInvalid)
+	assert.Contains(t, err.Error(), "RESTORE_POINT")
+}
+
+func TestLoadAuditSettingsAreReadByAJobForItsEntriesAndItsRead(t *testing.T) {
+	env := jobsEnv()
+	env["AUDIT_LOG_BASE_URL"] = "http://audit-log"
+	env["AUDIT_LOG_TIMEOUT"] = "7s"
+
+	cfg, err := Load(Jobs, MapSource(env))
+
+	require.NoError(t, err)
+	assert.Equal(t, "http://audit-log", cfg.Audit.BaseURL)
+	assert.Equal(t, 7*time.Second, cfg.Audit.Timeout)
+	assert.Equal(t, "company-records", cfg.Audit.SourceService)
+}
+
 func TestLoadUnknownWorkload(t *testing.T) {
 	_, err := Load(Workload("cron"), MapSource(apiEnv()))
 	require.ErrorIs(t, err, ErrInvalid)

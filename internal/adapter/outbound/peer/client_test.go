@@ -59,6 +59,25 @@ func TestCallHeaders(t *testing.T) {
 	}
 }
 
+func TestSystemCallerKeepsAnActorTheCallNames(t *testing.T) {
+	const actor = "00000000-0000-0000-0000-0000000000c1"
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	c := New("audit-log", srv.URL, nil)
+
+	require.NoError(t, c.Do(context.Background(), Call{
+		Method: http.MethodGet, Path: "/x", Caller: SystemInternal, Timeout: time.Second, Header: http.Header{"X-User-Id": {actor}},
+	}))
+
+	assert.Equal(t, actor, got.Get("x-user-id"))
+	assert.Equal(t, "iam-system", got.Get("x-tenant-roles"))
+	assert.Empty(t, got.Get("x-tenant-id"))
+}
+
 func TestBodyAndAnswer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in map[string]int
