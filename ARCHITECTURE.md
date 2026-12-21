@@ -7,7 +7,7 @@ The Company Records Service is one Go module with three binaries. Its design is 
 | Binary | Runs as | Does |
 | :--- | :--- | :--- |
 | `cmd/server` | `company-records` Deployment | The HTTP API under `/api/v1` and `/api/v1/internal`, the probes, and metrics on a separate port. The same process runs the platform-events outbox relay under its own pool and the platform-audit delivery under a third pool |
-| `cmd/jobs` | One CronJob per job | Runs one named job and exits. `idempotency-prune`, `outbox-prune` and `contact-rehash` are built; the restore repair of LLD §7.1 is not, for it waits on reads that Audit Log and the Tender Service own |
+| `cmd/jobs` | One CronJob per job | Runs one named job and exits. `idempotency-prune`, `outbox-prune`, `contact-rehash` and `restore-repair` (LLD §9.1 steps 4 and 5, a Job the restore runbook starts) |
 | `cmd/migrate` | The pre-upgrade Job | Applies the platform-events and platform-audit migrations, then the service migrations |
 
 ## Layers

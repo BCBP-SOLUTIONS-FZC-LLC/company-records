@@ -43,6 +43,7 @@ var jobs = map[string]job{
 	"contact-rehash":    contactRehash,
 	"idempotency-prune": idempotencyPrune,
 	"outbox-prune":      outboxPrune,
+	"restore-repair":    restoreRepair,
 }
 
 func main() {
@@ -134,14 +135,10 @@ func contactRehash(ctx context.Context, cfg *config.Config, log port.Logger, m p
 	if cfg.Transit.Encryption.Addr == "" {
 		return nil, errors.New("OPENBAO_ADDR, TRANSIT_MOUNT and TRANSIT_ERASURE_KEY_TEMPLATE are required by contact-rehash")
 	}
-	enc := cfg.Transit.Encryption
-	tc := enc.Transit()
-	tc.Environment = cfg.Process.AppEnv
-	crypto, err := transit.New(tc, enc.FieldOptions(), enctransit.WithLogger(log))
+	crypto, err := newKeyService(cfg, log, m)
 	if err != nil {
-		return nil, fmt.Errorf("key service: %w", err)
+		return nil, err
 	}
-	crypto.WithMetrics(m)
 	pool, err := postgres.Open(ctx, postgres.PoolSpec{
 		Name: "job", URLFile: cfg.Database.JobURLFile, MaxConns: cfg.Database.JobMaxConns, Role: postgres.RoleJob, TenantScoped: true,
 	}, cfg.Database, log)
@@ -154,6 +151,19 @@ func contactRehash(ctx context.Context, cfg *config.Config, log port.Logger, m p
 		Run: postgres.NewTransactor(pool, m),
 	})
 	return rehashContacts(ctx, svc, m)
+}
+
+// newKeyService builds the encryption port over OpenBao for a job that reads or hashes contacts.
+func newKeyService(cfg *config.Config, log port.Logger, m port.Metrics) (*transit.Client, error) {
+	enc := cfg.Transit.Encryption
+	tc := enc.Transit()
+	tc.Environment = cfg.Process.AppEnv
+	crypto, err := transit.New(tc, enc.FieldOptions(), enctransit.WithLogger(log))
+	if err != nil {
+		return nil, fmt.Errorf("key service: %w", err)
+	}
+	crypto.WithMetrics(m)
+	return crypto, nil
 }
 
 func outboxPrune(ctx context.Context, cfg *config.Config, log port.Logger, _ port.Metrics) (map[string]int, error) {

@@ -93,9 +93,9 @@ linters:
         linters:
           - forbidigo
         text: 'in a test'
-      # The database suite opens raw superuser connections to inspect the schema, so the pool rules do not apply
-      # there; the test patterns still do.
-      - path: '^test/postgres/'
+      # The database and end-to-end suites open raw superuser connections to inspect and seed the schema, so the pool
+      # rules do not apply there; the test patterns still do.
+      - path: '^test/(postgres|e2e)/'
         linters:
           - forbidigo
         text: 'pgcommon|database/sql'

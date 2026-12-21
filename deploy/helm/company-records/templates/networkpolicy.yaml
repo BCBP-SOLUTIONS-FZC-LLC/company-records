@@ -165,6 +165,10 @@ spec:
   egress:
     {{- include "cr.np.commonEgress" (dict "root" . "aws" false) | nindent 4 }}
     {{- include "cr.np.peerEgress" (dict "root" . "workload" "restore_repair") | nindent 4 }}
+    - to:
+        {{- include "cr.np.peer" .Values.network.pushgateway | nindent 8 }}
+      ports:
+        - { port: {{ .Values.network.pushgateway.port }}, protocol: TCP }
 {{- end }}
 ---
 # The migration Job connects to PostgreSQL directly on 5432 (LLD §8.1 item 4).

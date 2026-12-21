@@ -9,8 +9,8 @@ The Company Records Service is one Go module with three binaries. Its design is 
 | API | Deployment `company-records` | `cmd/server` | `company-records` | `cr_app`, plus `cr_relay` and `cr_audit_drainer` on their own pools | User routes under `/api/v1`, mesh routes under `/api/v1/internal` on port 8080, metrics on port 9090, the outbox relay and the audit delivery |
 | Idempotency prune | CronJob `company-records-idempotency-prune`, hourly | `cmd/jobs idempotency-prune` | `company-records` | `cr_job` | Deletes expired idempotency keys, 5,000 per run |
 | Outbox prune | CronJob `company-records-outbox-prune`, daily 03:00 UTC | `cmd/jobs outbox-prune` | `company-records` | `cr_relay` | Deletes published outbox rows older than 8 days |
-| Contact re-hash | CronJob `company-records-contact-rehash`, daily 04:00 UTC | Not built | `company-records` | `cr_job` | Rendered suspended; re-hashes contacts under the latest key version |
-| Restore repair | Job `company-records-restore-repair` | Not built | `company-records` | `cr_app` | Rendered only when `restoreRepair.enabled` is true; run by the restore runbook |
+| Contact re-hash | CronJob `company-records-contact-rehash`, daily 04:00 UTC | `cmd/jobs contact-rehash` | `company-records` | `cr_job` | Re-hashes contacts under the latest key version |
+| Restore repair | Job `company-records-restore-repair` | `cmd/jobs restore-repair` | `company-records` | `cr_app` | Rendered only when `restoreRepair.enabled` is true, with `restoreRepair.restorePoint`; run by the restore runbook. Deletes again the tenants that left after the restore point and re-applies the contact erasures made after it, reading the Tender Service's destruction register and Audit Log |
 | Migration | Helm pre-install and pre-upgrade hook Job | `cmd/migrate` | `company-records-migrator` | `cr_migrator` | The platform-events, platform-audit and service migrations |
 
 - Each pool checks at start that its connected role is the role it expects, and the process stops otherwise (LLD §6.1).
@@ -22,10 +22,10 @@ The Company Records Service is one Go module with three binaries. Its design is 
 | Peer | Direction | Used for |
 | :--- | :--- | :--- |
 | Gateway | Inbound | Every user route, with the identity headers |
-| Tender Service | Both | The contract routes and events; the document-version read this service calls |
+| Tender Service | Both | The contract routes and events; the document-version read and, for the restore repair, the destruction register read this service calls |
 | Catalog | Outbound | The department read for `TENDER_BD`, `PROCUREMENT` and `CONTRACTS` |
 | OpenBao | Outbound | Transit encryption and keyed hashing under the tenant's erasure key, and the restore epoch entry |
-| Audit Log | Outbound | Audit entries through platform-audit |
+| Audit Log | Outbound | Audit entries through platform-audit, and the tenant entry read of the restore repair |
 | SNS | Outbound | `companyrecords.events` through the platform-events outbox |
 
 ## Layers

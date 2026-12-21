@@ -3,7 +3,7 @@
 The files that carry the critical logic of `company-records`. [ARCHITECTURE.md](../ARCHITECTURE.md) has the layer model and the boundaries.
 
 - **`cmd/server/main.go`**: the API composition root. The router on `HTTP_PORT`, metrics on `METRICS_PORT`, the three pools, the drain-then-stop shutdown. **`startup.go`** refuses to start behind the restore epoch. **`events.go`**: the outbox relay, with the registry version of every produced event type resolved at start.
-- **`cmd/jobs/main.go`**: the job table, one run per invocation. **`prune.go`**: `idempotency-prune` and `outbox-prune`. **`rehash.go`**: the report of `contact-rehash`, whose work is in `internal/core/service/rehash`.
+- **`cmd/jobs/main.go`**: the job table, one run per invocation. **`prune.go`**: `idempotency-prune` and `outbox-prune`. **`rehash.go`**: the report of `contact-rehash`, whose work is in `internal/core/service/rehash`. **`restore.go`**: `restore-repair`, wired from `internal/core/service/restore` with the Audit Log read in `outbound/auditlog` and the destruction register read in `outbound/tender/destructions.go`.
 - **`cmd/migrate/main.go`**: the migration Job. It applies the platform-events and platform-audit migrations, then the service migrations.
 - **`cmd/internal/boot/boot.go`**: configuration load, the logger, telemetry and the HTTP library's configuration. **`cmd/internal/lifecycle/`**: start and graceful stop.
 - **`internal/config/`**: every variable per workload (`config.go`), the environment reader (`env.go`) and the secret files (`secret.go`).

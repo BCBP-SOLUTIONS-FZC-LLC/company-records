@@ -86,15 +86,15 @@ run_combo "base+staging" -f "${CHART_DIR}/values-staging.yaml"
 run_combo "base+prod"    -f "${CHART_DIR}/values-prod.yaml"
 # The restore repair Job renders only on demand.
 run_combo "base+prod+restore-repair" -f "${CHART_DIR}/values-prod.yaml" \
-  --set restoreRepair.enabled=true
+  --set restoreRepair.enabled=true --set restoreRepair.restorePoint=2030-05-06T07:08:09Z
 
 # ── Job egress, identity and the disabled command ─────────────────────────
 # The default deny drops a peer a workload's policy does not name. The re-hash job reads the key service; the restore
-# repair Job reads Audit Log and the key service. The restore repair command is not built, so its Job stays off by default.
+# repair Job reads the Tender Service's destruction register, Audit Log and the key service, and stays off by default.
 echo "::group::job egress and disabled commands"
 rendered=$(helm template "${RELEASE_NAME}" "${CHART_DIR}" "${SHARED_SETS[@]}" \
   --namespace "${NAMESPACE}" -f "${BASE_VALUES}" -f "${CHART_DIR}/values-prod.yaml" \
-  --set restoreRepair.enabled=true)
+  --set restoreRepair.enabled=true --set restoreRepair.restorePoint=2030-05-06T07:08:09Z)
 # document prints the rendered document of one kind and name.
 document() {
   awk -v kind="kind: $1" -v name="  name: $2" '
@@ -115,7 +115,14 @@ require_egress() {
 }
 require_egress company-records-api tender-service iam-catalog-admin iam-audit-log openbao
 require_egress company-records-job-contact-rehash openbao
-require_egress company-records-job-restore-repair iam-audit-log openbao
+require_egress company-records-job-restore-repair tender-service iam-audit-log openbao
+restore_job=$(document Job company-records-restore-repair)
+for want in "restore-repair" RESTORE_POINT 2030-05-06T07:08:09Z DATABASE_URL_FILE OPENBAO_ADDR OPENBAO_CA_FILE TENDER_BASE_URL AUDIT_LOG_BASE_URL; do
+  if ! grep -q -- "${want}" <<<"${restore_job}"; then
+    echo "::error file=${BASE_VALUES},title=restore repair::the restore repair Job does not carry ${want}"
+    FAILED=1
+  fi
+done
 rehash_cronjob=$(document CronJob company-records-contact-rehash)
 if ! grep -q "suspend: false" <<<"${rehash_cronjob}"; then
   echo "::error file=${BASE_VALUES},title=contact re-hash::the contact re-hash CronJob must render unsuspended"

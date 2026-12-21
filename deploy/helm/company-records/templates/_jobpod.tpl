@@ -1,8 +1,9 @@
 {{/*
 Pod template of one CronJob (LLD §7.1): `jobs <name>` with the credential of its pool only. cmd/jobs requires both
 URL variables of the job and relay pools to be set, so each is set and only the credential the job uses is mounted; the
-other path is never read. A job with openbao true also mounts the CA of OpenBao. Takes (dict "root" $ "name" <job> "cj"
-<values>).
+other path is never read. A job with openbao true also mounts the CA of OpenBao. A job whose credential is "database"
+also gets DATABASE_URL_FILE. The restore repair passes its restorePoint, which becomes RESTORE_POINT. Takes (dict "root"
+$ "name" <job> "cj" <values> "restorePoint" <time, optional>).
 */}}
 {{- define "cr.jobPodTemplate" -}}
 {{- $root := .root -}}
@@ -10,6 +11,9 @@ other path is never read. A job with openbao true also mounts the CA of OpenBao.
 {{- $cj := .cj -}}
 {{- $mounted := list (include "cr.file" (dict "root" $root "name" $cj.credential) | fromYaml) -}}
 {{- $set := list (include "cr.file" (dict "root" $root "name" "jobDatabase") | fromYaml) (include "cr.file" (dict "root" $root "name" "relayDatabase") | fromYaml) -}}
+{{- if eq $cj.credential "database" -}}
+{{- $set = concat $set $mounted -}}
+{{- end -}}
 {{- if $cj.openbao -}}
 {{- $ca := include "cr.file" (dict "root" $root "name" "openbaoCa") | fromYaml -}}
 {{- $mounted = append $mounted $ca -}}
@@ -41,6 +45,10 @@ spec:
       env:
         {{- include "cr.env" $root | nindent 8 }}
         {{- include "cr.secretEnv" (dict "files" $set) | nindent 8 }}
+        {{- with .restorePoint }}
+        - name: RESTORE_POINT
+          value: {{ . | quote }}
+        {{- end }}
         {{- if gt (int $cj.intervalSeconds) 0 }}
         - name: JOB_INTERVAL_SECONDS
           value: {{ $cj.intervalSeconds | toString | quote }}

@@ -144,12 +144,13 @@ cronjobs:
     staleAfterSeconds: 93600
     intervalSeconds: 86400
 
-# The restore repair Job of the restore runbook (LLD §9.1 steps 4 and 5): a one-off Job, not a CronJob. Off by default,
-# and cmd/jobs does not build its command yet: it waits for the read of Audit Log's tenant entries (LLD Appendix B, B7).
-# Render it with --set restoreRepair.enabled=true once it ships.
+# The restore repair Job of the restore runbook (LLD §9.1 steps 4 and 5): a one-off Job, not a CronJob. Off by default;
+# the runbook renders it with --set restoreRepair.enabled=true and --set restoreRepair.restorePoint=<time>.
 restoreRepair:
   enabled: false
   activeDeadlineSeconds: 86400
+  # The restore point as an RFC 3339 time, set by the runbook when it renders the Job (LLD §9.1 step 3).
+  restorePoint: ""
 
 # Job and migration resource classes.
 jobResources:
@@ -180,7 +181,7 @@ mesh:
       port: 8080
       namespace: tender-app
       podLabel: tender-service
-      workloads: [api]
+      workloads: [api, restore_repair]
     - name: catalog
       host: iam-catalog-admin.iam.svc.cluster.local
       port: 8080
