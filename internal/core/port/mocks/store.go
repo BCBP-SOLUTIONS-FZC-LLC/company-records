@@ -43,6 +43,20 @@ func (m *MockTransactor) EXPECT() *MockTransactorMockRecorder {
 	return m.recorder
 }
 
+// ForTenant mocks base method.
+func (m *MockTransactor) ForTenant(ctx context.Context, tenantID uuid.UUID) context.Context {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ForTenant", ctx, tenantID)
+	ret0, _ := ret[0].(context.Context)
+	return ret0
+}
+
+// ForTenant indicates an expected call of ForTenant.
+func (mr *MockTransactorMockRecorder) ForTenant(ctx, tenantID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForTenant", reflect.TypeOf((*MockTransactor)(nil).ForTenant), ctx, tenantID)
+}
+
 // RunAsDeletion mocks base method.
 func (m *MockTransactor) RunAsDeletion(ctx context.Context, tenantID uuid.UUID, fn func(context.Context) error) error {
 	m.ctrl.T.Helper()

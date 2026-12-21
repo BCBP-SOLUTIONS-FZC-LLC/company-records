@@ -34,6 +34,10 @@ func (r *Runner) WithMetrics(m port.Metrics) *Runner {
 	return r
 }
 
+func (r *Runner) ForTenant(ctx context.Context, tenantID uuid.UUID) context.Context {
+	return r.tx.ForTenant(ctx, tenantID)
+}
+
 // errConcurrent rolls back an effect whose key another request completed first.
 var errConcurrent = errors.New("the idempotency key was completed by another request")
 

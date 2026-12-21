@@ -16,6 +16,8 @@ type Transactor interface {
 	RunInTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(ctx context.Context) error) error
 	// RunAsDeletion runs fn in one transaction of the tenant under the deletion role (LLD §6.1).
 	RunAsDeletion(ctx context.Context, tenantID uuid.UUID, fn func(ctx context.Context) error) error
+	// ForTenant scopes the reads made outside a transaction to the tenant, for a job that has no identity.
+	ForTenant(ctx context.Context, tenantID uuid.UUID) context.Context
 }
 
 // IdempotencyStore keeps the key rows of LLD §3.8. Every method runs in the transaction of ctx. An absent row

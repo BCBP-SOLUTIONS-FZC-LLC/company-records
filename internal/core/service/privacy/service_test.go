@@ -136,6 +136,9 @@ func newFix(t *testing.T) *fix {
 		defer f.mark("end")
 		return fn(ctx)
 	}).AnyTimes()
+	f.tx.EXPECT().ForTenant(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, id uuid.UUID) context.Context {
+		return context.WithValue(ctx, scopedKey{}, id)
+	}).AnyTimes()
 	f.epoch.EXPECT().Current(gomock.Any()).DoAndReturn(func(context.Context) (int64, error) {
 		if len(f.epochErrs) == 0 {
 			return 7, nil
@@ -765,6 +768,20 @@ func TestReapplyOfAHashNoRecordHoldsChangesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, n)
 	assert.Empty(t, f.order)
+}
+
+type scopedKey struct{}
+
+func TestReapplyReadsTheRecordsUnderTheTenantItIsGiven(t *testing.T) {
+	f := newFix(t)
+	f.finder.EXPECT().Find(gomock.Any(), tenant, hashesOfAnn).DoAndReturn(func(ctx context.Context, _ uuid.UUID, _ []string) ([]port.RecordRef, error) {
+		assert.Equal(t, tenant, ctx.Value(scopedKey{}), "a job's context has no identity to scope the read (LLD §9.1 step 5)")
+		return nil, nil
+	})
+
+	_, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+
+	require.NoError(t, err)
 }
 
 func TestReapplyOfNoHashReadsNothing(t *testing.T) {

@@ -46,6 +46,12 @@ func (f fakeTx) RunAsDeletion(ctx context.Context, id uuid.UUID, fn func(context
 	return f.RunInTenantTx(ctx, id, fn)
 }
 
+type tenantKey struct{}
+
+func (fakeTx) ForTenant(ctx context.Context, id uuid.UUID) context.Context {
+	return context.WithValue(ctx, tenantKey{}, id)
+}
+
 type fakeKeys struct {
 	rows map[string]*idempotency.Record
 }
@@ -229,6 +235,16 @@ func (r rerunTx) RunInTenantTx(ctx context.Context, _ uuid.UUID, fn func(context
 
 func (r rerunTx) RunAsDeletion(ctx context.Context, _ uuid.UUID, fn func(context.Context) error) error {
 	return r.RunInTx(ctx, fn)
+}
+
+func (rerunTx) ForTenant(ctx context.Context, _ uuid.UUID) context.Context { return ctx }
+
+func TestForTenantHandsTheTenantToTheTransactor(t *testing.T) {
+	id := uuid.New()
+
+	ctx := NewRunner(fakeTx{}, nil, nil).ForTenant(context.Background(), id)
+
+	assert.Equal(t, id, ctx.Value(tenantKey{}))
 }
 
 // firstSeesTheKey finds a completed row on its first read and none after, as a retried transaction can.

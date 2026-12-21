@@ -352,6 +352,17 @@ func TestAReappliedErasureRemovesTheContactByItsStoredHashAndWritesNoRequestEntr
 	assert.Equal(t, before.audits+2, tallyOf(t, f.tenant).audits)
 }
 
+func TestAReappliedErasureFromAJobContextFindsTheTenantsRecords(t *testing.T) {
+	f := newPrivacyFixture(t)
+	withAnn := f.create(t, "Acme", annBob).Client.ID
+
+	changed, err := f.privacy.Reapply(context.Background(), f.tenant, []string{shaOf(1, "ann@acme.example")})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, changed, "the restore repair's context carries no request identity (LLD §9.1 step 5)")
+	assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, withAnn))
+}
+
 func TestAReappliedErasureOfARecordAlreadyErasedChangesNothing(t *testing.T) {
 	f := newPrivacyFixture(t)
 	id := f.create(t, "Acme", annBob).Client.ID

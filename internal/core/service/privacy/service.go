@@ -115,6 +115,7 @@ func (s *Service) Reapply(ctx context.Context, tenantID uuid.UUID, hashes []stri
 	if len(hashes) == 0 {
 		return 0, nil
 	}
+	ctx = s.d.Run.ForTenant(ctx, tenantID)
 	drop, err := s.dropHashes(tenantID, hashes)
 	if err != nil {
 		return 0, err

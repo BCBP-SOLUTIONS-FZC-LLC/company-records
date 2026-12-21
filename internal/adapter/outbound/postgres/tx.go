@@ -83,6 +83,10 @@ func (t *Transactor) RunAsDeletion(ctx context.Context, tenantID uuid.UUID, fn f
 	return t.run(WithTenant(ctx, tenantID), fn, true)
 }
 
+func (t *Transactor) ForTenant(ctx context.Context, tenantID uuid.UUID) context.Context {
+	return WithTenant(ctx, tenantID)
+}
+
 var _ port.Snapshotter = (*Transactor)(nil)
 
 // RunInSnapshot runs fn in one read-only repeatable-read transaction of the tenant.
