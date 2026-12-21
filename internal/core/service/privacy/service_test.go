@@ -680,6 +680,143 @@ func TestEraseOfARecordOfAnUnknownKindIsAnInternalFault(t *testing.T) {
 	assert.Equal(t, "INTERNAL_ERROR", codeOf(t, err))
 }
 
+func TestReapplyRemovesTheContactOfTheStoredHashesAsTheSystemAndWritesNoRequestEntry(t *testing.T) {
+	f := newFix(t)
+	f.found(hashesOfAnn, port.RecordRef{Kind: port.KindClient, ID: rowID})
+	row := clientRow(ann, bob)
+	f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(row, nil)
+	f.clients.EXPECT().Lock(gomock.Any(), tenant, rowID).Return(row, nil)
+	var written client.Client
+	f.updatedClient(&written)
+	f.replaced(port.KindClient, rowID, []string{hashOf(3, "bob@acme.example")})
+
+	n, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	want := row
+	want.Ciphertext = clientSealed(client.Protected{Contacts: []contact.Contact{bob}, CorrespondenceAddresses: []string{"1 High Street"}})
+	want.RecordVersion, want.UpdatedAt = 5, stamp
+	assert.Equal(t, want, written)
+	require.Len(t, f.events, 1)
+	assert.Equal(t, client.EventChanged, f.events[0].Type)
+	require.Len(t, f.entries, 1, "only the record's own entry: the request entry is not written again")
+	assert.Equal(t, port.AuditEntry{
+		TenantID: tenant, Action: "client.contact_erased", System: true, TargetKind: client.Table, TargetID: rowID.String(),
+		KeyParts: []string{rowID.String(), "7", "5"}, OccurredAt: stamp,
+		Metadata: map[string]any{"record_version": int64(5), "fields": []string{"contacts"}, "hashes": map[string]string{}},
+	}, f.entries[0])
+	assert.Empty(t, keyCallsInTransactions(f.order))
+}
+
+func TestReapplyRemovesTheContactFromAVendorToo(t *testing.T) {
+	f := newFix(t)
+	f.found(hashesOfAnn, port.RecordRef{Kind: port.KindVendor, ID: rowID})
+	row := vendorRow(ann)
+	f.vendors.EXPECT().Get(gomock.Any(), tenant, rowID).Return(row, nil)
+	f.vendors.EXPECT().Lock(gomock.Any(), tenant, rowID).Return(row, nil)
+	f.vendors.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+	f.replaced(port.KindVendor, rowID, []string{})
+
+	n, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	require.Len(t, f.entries, 1)
+	assert.Equal(t, "vendor.contact_erased", f.entries[0].Action)
+	assert.True(t, f.entries[0].System)
+}
+
+func TestReapplyMatchesTheContactByTheKeyVersionOfEachStoredHash(t *testing.T) {
+	f := newFix(t)
+	only := []string{hashOf(2, annAddress)}
+	f.found(only, port.RecordRef{Kind: port.KindClient, ID: rowID})
+	row := clientRow(ann, bob)
+	f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(row, nil)
+	f.clients.EXPECT().Lock(gomock.Any(), tenant, rowID).Return(row, nil)
+	f.clients.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+	f.replaced(port.KindClient, rowID, []string{hashOf(3, "bob@acme.example")})
+
+	n, err := f.svc.Reapply(context.Background(), tenant, only)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+}
+
+func TestReapplyOfARecordThatNoLongerHoldsTheContactChangesNothing(t *testing.T) {
+	f := newFix(t)
+	f.found(hashesOfAnn, port.RecordRef{Kind: port.KindClient, ID: rowID})
+	f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(clientRow(bob), nil)
+
+	n, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.Empty(t, f.events)
+	assert.Empty(t, f.entries)
+}
+
+func TestReapplyOfAHashNoRecordHoldsChangesNothing(t *testing.T) {
+	f := newFix(t)
+	f.found(hashesOfAnn)
+
+	n, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.Empty(t, f.order)
+}
+
+func TestReapplyOfNoHashReadsNothing(t *testing.T) {
+	f := newFix(t)
+
+	n, err := f.svc.Reapply(context.Background(), tenant, nil)
+
+	require.NoError(t, err)
+	assert.Zero(t, n)
+}
+
+func TestReapplyRefusesAHashWithoutAKeyVersionBeforeItReadsAnything(t *testing.T) {
+	for _, bad := range []string{"digest", "v:digest", "vx:digest", "v2digest"} {
+		t.Run(bad, func(t *testing.T) {
+			f := newFix(t)
+
+			_, err := f.svc.Reapply(context.Background(), tenant, []string{bad})
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "key version")
+			assert.Empty(t, f.order)
+		})
+	}
+}
+
+func TestReapplyStopsWhenALookupOrAKeyServiceCallFails(t *testing.T) {
+	boom := errors.New("down")
+	for name, arrange := range map[string]func(*fix){
+		"lookup": func(f *fix) { f.finder.EXPECT().Find(gomock.Any(), tenant, hashesOfAnn).Return(nil, boom) },
+		"hash": func(f *fix) {
+			f.found(hashesOfAnn, port.RecordRef{Kind: port.KindClient, ID: rowID})
+			f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(clientRow(ann), nil)
+			f.crypto.hashErr = boom
+		},
+		"record": func(f *fix) {
+			f.found(hashesOfAnn, port.RecordRef{Kind: port.KindVendor, ID: rowID})
+			f.vendors.EXPECT().Get(gomock.Any(), tenant, rowID).Return(vendor.Vendor{}, boom)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t)
+			arrange(f)
+
+			n, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+
+			assert.ErrorIs(t, err, boom)
+			assert.Zero(t, n)
+			assert.Empty(t, f.events)
+		})
+	}
+}
+
 func TestNewGivesRequestIdsThatAreTimeOrdered(t *testing.T) {
 	id := New(Deps{}).newID()
 

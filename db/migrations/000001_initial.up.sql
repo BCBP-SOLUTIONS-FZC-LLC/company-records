@@ -271,7 +271,7 @@ GRANT DELETE ON idempotency_key TO cr_job;
 GRANT SELECT, DELETE ON client, vendor, trade, vendor_trade, contact_lookup, library_item, library_item_version, idempotency_key TO cr_tenant_delete;
 
 -- The claim functions read across tenants as their owner and return tenant ids and keys only (LLD §7.1).
-GRANT SELECT ON contact_lookup, idempotency_key, tenant_closure TO cr_system;
+GRANT SELECT ON contact_lookup, idempotency_key, tenant_closure, client, vendor, trade, library_item TO cr_system;
 
 CREATE FUNCTION claim_expired_idempotency_keys(p_limit int) RETURNS TABLE (tenant_id uuid, idempotency_key text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -288,10 +288,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   GROUP BY c.tenant_id ORDER BY c.tenant_id LIMIT p_limit
 $$;
 
-REVOKE EXECUTE ON FUNCTION claim_expired_idempotency_keys(int), claim_hash_key_versions(uuid, int) FROM PUBLIC;
+-- Each tenant after p_after that holds a record or a closure row, closed tenants included. The restore repair checks
+-- every one of them (LLD §9.1 step 4).
+CREATE FUNCTION claim_tenants(p_after uuid, p_limit int) RETURNS TABLE (tenant_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT t.tenant_id FROM (
+    SELECT c.tenant_id FROM client c UNION SELECT v.tenant_id FROM vendor v UNION SELECT r.tenant_id FROM trade r
+    UNION SELECT i.tenant_id FROM library_item i UNION SELECT z.tenant_id FROM tenant_closure z
+  ) t
+  WHERE p_after IS NULL OR t.tenant_id > p_after
+  ORDER BY t.tenant_id LIMIT p_limit
+$$;
+
+REVOKE EXECUTE ON FUNCTION claim_expired_idempotency_keys(int), claim_hash_key_versions(uuid, int), claim_tenants(uuid, int) FROM PUBLIC;
 ALTER FUNCTION claim_expired_idempotency_keys(int) OWNER TO cr_system;
 ALTER FUNCTION claim_hash_key_versions(uuid, int) OWNER TO cr_system;
+ALTER FUNCTION claim_tenants(uuid, int) OWNER TO cr_system;
 GRANT EXECUTE ON FUNCTION claim_expired_idempotency_keys(int), claim_hash_key_versions(uuid, int) TO cr_job;
+GRANT EXECUTE ON FUNCTION claim_tenants(uuid, int) TO cr_app;
 
 -- The library tables: the platform migrations ran first (LLD §3.7). cr_app enqueues into the outbox; the library's
 -- insert also names ordering_key and published_at of existing rows, so those two columns are readable and nothing else.

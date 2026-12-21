@@ -8,6 +8,7 @@ ALTER TABLE pending_audit_entries DISABLE ROW LEVEL SECURITY;
 REVOKE ALL ON pending_audit_entries FROM cr_app, cr_audit_drainer;
 REVOKE ALL ON outbox_events, outbox_dead_letters FROM cr_app, cr_relay, cr_tenant_delete;
 
+DROP FUNCTION IF EXISTS claim_tenants(uuid, int);
 DROP FUNCTION IF EXISTS claim_hash_key_versions(uuid, int);
 DROP FUNCTION IF EXISTS claim_expired_idempotency_keys(int);
 

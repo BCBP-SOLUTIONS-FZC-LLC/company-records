@@ -81,6 +81,35 @@ func TestATenantDeletionLeavesEveryRowOfAnotherTenant(t *testing.T) {
 	assert.Zero(t, adminCount(t, `SELECT count(*) FROM tenant_closure WHERE tenant_id = $1`, theirs.tenant))
 }
 
+func TestARedeletionOfARestoredTenantRemovesItsRowsAndItsUnpublishedEventsAgain(t *testing.T) {
+	svc := newRecordsService(t, appPool(t))
+	mine, theirs := seed(t, newID()), seed(t, newID())
+	unpublished, published, _ := tenantOutbox(t, mine.tenant)
+	theirUnpublished, _, _ := tenantOutbox(t, theirs.tenant)
+
+	require.NoError(t, svc.Redelete(t.Context(), mine.tenant, true))
+
+	for _, table := range []string{"client", "vendor", "trade", "vendor_trade", "contact_lookup", "library_item", "library_item_version", "idempotency_key"} {
+		assert.Zero(t, adminCount(t, `SELECT count(*) FROM `+table+` WHERE tenant_id = $1`, mine.tenant), table)
+		assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM `+table+` WHERE tenant_id = $1`, theirs.tenant), table+" of the other tenant")
+	}
+	assert.Zero(t, adminCount(t, `SELECT count(*) FROM outbox_events WHERE id = $1`, unpublished))
+	assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM outbox_events WHERE id = $1`, published))
+	assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM outbox_events WHERE id = $1`, theirUnpublished))
+	assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM tenant_closure WHERE tenant_id = $1`, mine.tenant))
+	assert.Zero(t, adminCount(t, `SELECT count(*) FROM pending_audit_entries WHERE tenant_id = $1 AND entry::text LIKE '%tenant.records_deleted%'`, mine.tenant),
+		"Audit Log holds the deletion entry already, so none is written (LLD §9.1 step 4)")
+}
+
+func TestARedeletionWritesTheDeletionEntryWhenAuditLogHoldsNone(t *testing.T) {
+	svc := newRecordsService(t, appPool(t))
+	mine := seed(t, newID())
+
+	require.NoError(t, svc.Redelete(t.Context(), mine.tenant, false))
+
+	assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM pending_audit_entries WHERE tenant_id = $1 AND entry::text LIKE '%tenant.records_deleted%'`, mine.tenant))
+}
+
 func TestAPromotionAfterTheTenantDeletionClosedItAnswersTenantClosedAndAnotherTenantStillPromotes(t *testing.T) {
 	f := newLibraryFixture(t)
 	svc := newRecordsService(t, f.pool)

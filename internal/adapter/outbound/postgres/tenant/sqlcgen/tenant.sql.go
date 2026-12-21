@@ -10,7 +10,39 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const claimTenants = `-- name: ClaimTenants :many
+SELECT tenant_id::uuid AS tenant_id FROM claim_tenants($1::uuid, $2::int)
+`
+
+type ClaimTenantsParams struct {
+	After    pgtype.UUID `db:"after"`
+	PageSize int32       `db:"page_size"`
+}
+
+// The tenants after the given one that hold a record or a closure row, closed ones included. The claim function reads
+// across tenants (LLD §9.1 step 4).
+func (q *Queries) ClaimTenants(ctx context.Context, arg ClaimTenantsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, claimTenants, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var tenant_id uuid.UUID
+		if err := rows.Scan(&tenant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tenant_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const deleteClientsBatch = `-- name: DeleteClientsBatch :execrows
 DELETE FROM client
@@ -200,4 +232,15 @@ func (q *Queries) SetLockTimeout(ctx context.Context, timeout string) (string, e
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const tenantClosed = `-- name: TenantClosed :one
+SELECT EXISTS (SELECT 1 FROM tenant_closure WHERE tenant_id = $1)
+`
+
+func (q *Queries) TenantClosed(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, tenantClosed, tenantID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -96,7 +98,7 @@ func (s *Service) Erase(ctx context.Context, id identity.Identity, r Request) ([
 	}
 	var erased []Ref
 	for _, ref := range refs {
-		done, err := s.erase(ctx, id, ref, r.Email)
+		done, err := s.erase(ctx, id, ref, dropEmail(r.Email))
 		if err != nil {
 			return nil, err
 		}
@@ -105,6 +107,89 @@ func (s *Service) Erase(ctx context.Context, id identity.Identity, r Request) ([
 		}
 	}
 	return erased, nil
+}
+
+// Reapply runs again an erasure the audit trail recorded before a restore point, by the keyed hashes of the recorded
+// request. It answers how many records changed (LLD §9.1 step 5).
+func (s *Service) Reapply(ctx context.Context, tenantID uuid.UUID, hashes []string) (int, error) {
+	if len(hashes) == 0 {
+		return 0, nil
+	}
+	drop, err := s.dropHashes(tenantID, hashes)
+	if err != nil {
+		return 0, err
+	}
+	refs, err := s.d.Finder.Find(ctx, tenantID, hashes)
+	if err != nil {
+		return 0, err
+	}
+	id := identity.Identity{TenantID: tenantID, System: true}
+	changed := 0
+	for _, ref := range refs {
+		done, err := s.erase(ctx, id, ref, drop)
+		if err != nil {
+			return changed, err
+		}
+		if done {
+			changed++
+		}
+	}
+	return changed, nil
+}
+
+// dropper removes from a record's contacts those an erasure names and says whether any went. It may call the key
+// service, so it runs before the record's transaction.
+type dropper func(ctx context.Context, list []contact.Contact) ([]contact.Contact, bool, error)
+
+// dropEmail names the contacts by their address.
+func dropEmail(email string) dropper {
+	return func(_ context.Context, list []contact.Contact) ([]contact.Contact, bool, error) {
+		kept, dropped := contact.Without(list, email)
+		return kept, dropped, nil
+	}
+}
+
+// dropHashes names the contacts by the keyed hashes of an erasure the audit trail recorded: a contact goes when its
+// address hashes under the key version of a stored hash to that hash.
+func (s *Service) dropHashes(tenantID uuid.UUID, hashes []string) (dropper, error) {
+	versions := make([]int, 0, len(hashes))
+	for _, h := range hashes {
+		v, err := keyVersionOf(h)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(versions, v) {
+			versions = append(versions, v)
+		}
+	}
+	return func(ctx context.Context, list []contact.Contact) ([]contact.Contact, bool, error) {
+		kept := make([]contact.Contact, 0, len(list))
+		for _, c := range list {
+			named := false
+			for _, v := range versions {
+				h, err := s.d.Crypto.Hash(ctx, tenantID, v, contact.NormalizeEmail(c.Email))
+				if err != nil {
+					return nil, false, err
+				}
+				named = named || slices.Contains(hashes, h)
+			}
+			if !named {
+				kept = append(kept, c)
+			}
+		}
+		return kept, len(kept) != len(list), nil
+	}, nil
+}
+
+// keyVersionOf reads the version of a hash written "v<n>:<digest>" (LLD §6.2 item 4).
+func keyVersionOf(hash string) (int, error) {
+	rest, ok := strings.CutPrefix(hash, "v")
+	num, _, hasDigest := strings.Cut(rest, ":")
+	v, err := strconv.Atoi(num)
+	if !ok || !hasDigest || err != nil || v < 1 {
+		return 0, errors.New("a stored contact hash holds no key version")
+	}
+	return v, nil
 }
 
 // Access gives the contact of the address held by each client and vendor. The request goes on the audit trail before
@@ -190,15 +275,15 @@ func (s *Service) contactsOf(ctx context.Context, tenantID uuid.UUID, ref port.R
 }
 
 // erase removes the contact from one record. A record that changes between its read and its lock is read again.
-func (s *Service) erase(ctx context.Context, id identity.Identity, ref port.RecordRef, email string) (bool, error) {
+func (s *Service) erase(ctx context.Context, id identity.Identity, ref port.RecordRef, drop dropper) (bool, error) {
 	for range attempts {
 		var done bool
 		var err error
 		switch ref.Kind {
 		case port.KindClient:
-			done, err = s.eraseClient(ctx, id, ref.ID, email)
+			done, err = s.eraseClient(ctx, id, ref.ID, drop)
 		case port.KindVendor:
-			done, err = s.eraseVendor(ctx, id, ref.ID, email)
+			done, err = s.eraseVendor(ctx, id, ref.ID, drop)
 		default:
 			return false, errcode.New(errcode.InternalError, "")
 		}
@@ -209,7 +294,7 @@ func (s *Service) erase(ctx context.Context, id identity.Identity, ref port.Reco
 	return false, errcode.New(errcode.OptimisticLockConflict, "The record kept changing while the contact was erased.")
 }
 
-func (s *Service) eraseClient(ctx context.Context, id identity.Identity, rowID uuid.UUID, email string) (bool, error) {
+func (s *Service) eraseClient(ctx context.Context, id identity.Identity, rowID uuid.UUID, drop dropper) (bool, error) {
 	cur, err := s.d.Clients.Get(ctx, id.TenantID, rowID)
 	if err != nil {
 		return false, err
@@ -218,7 +303,10 @@ func (s *Service) eraseClient(ctx context.Context, id identity.Identity, rowID u
 	if err := protect.Open(ctx, s.d.Crypto, id.TenantID, client.Table, rowID, cur.Ciphertext, &held); err != nil {
 		return false, err
 	}
-	kept, dropped := contact.Without(held.Contacts, email)
+	kept, dropped, err := drop(ctx, held.Contacts)
+	if err != nil {
+		return false, err
+	}
 	if !dropped {
 		return false, nil
 	}
@@ -258,7 +346,7 @@ func (s *Service) eraseClient(ctx context.Context, id identity.Identity, rowID u
 	return err == nil, err
 }
 
-func (s *Service) eraseVendor(ctx context.Context, id identity.Identity, rowID uuid.UUID, email string) (bool, error) {
+func (s *Service) eraseVendor(ctx context.Context, id identity.Identity, rowID uuid.UUID, drop dropper) (bool, error) {
 	cur, err := s.d.Vendors.Get(ctx, id.TenantID, rowID)
 	if err != nil {
 		return false, err
@@ -267,7 +355,10 @@ func (s *Service) eraseVendor(ctx context.Context, id identity.Identity, rowID u
 	if err := protect.Open(ctx, s.d.Crypto, id.TenantID, vendor.Table, rowID, cur.Ciphertext, &held); err != nil {
 		return false, err
 	}
-	kept, dropped := contact.Without(held.Contacts, email)
+	kept, dropped, err := drop(ctx, held.Contacts)
+	if err != nil {
+		return false, err
+	}
 	if !dropped {
 		return false, nil
 	}
@@ -317,7 +408,7 @@ func (s *Service) record(ctx context.Context, id identity.Identity, action, tabl
 	ch := change.New()
 	ch.Fields = []string{"contacts"}
 	return s.d.Audit.Record(ctx, port.AuditEntry{
-		TenantID: id.TenantID, Action: action, ActorID: id.UserID, TargetKind: table, TargetID: rowID.String(),
+		TenantID: id.TenantID, Action: action, ActorID: id.UserID, System: id.System, TargetKind: table, TargetID: rowID.String(),
 		KeyParts:   []string{rowID.String(), strconv.FormatInt(epoch, 10), strconv.FormatInt(version, 10)},
 		OccurredAt: at, Metadata: ch.Metadata(version),
 	})

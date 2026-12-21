@@ -59,6 +59,36 @@ func TestDeleteRecordsTheClosureAndItsAuditEntryThenEmptiesEachTableInOrder(t *t
 	require.NoError(t, f.svc.Delete(context.Background(), tenant))
 }
 
+func TestRedeleteRecordsTheClosureAgainWithItsAuditEntryWhenAuditLogHoldsNone(t *testing.T) {
+	f := newFix(t)
+	f.transactions()
+	closed := f.closes(true)
+	f.audit.EXPECT().Record(inTx("closure"), port.AuditEntry{
+		TenantID: tenant, Action: "tenant.records_deleted", System: true, TargetKind: "tenant", TargetID: tenant.String(),
+		KeyParts: []string{tenant.String()}, OccurredAt: start,
+	}).After(closed)
+	f.empties(closed)
+
+	require.NoError(t, f.svc.Redelete(context.Background(), tenant, false))
+}
+
+func TestRedeleteWritesNoAuditEntryWhenAuditLogHoldsOne(t *testing.T) {
+	f := newFix(t)
+	f.transactions()
+	f.audit.EXPECT().Record(gomock.Any(), gomock.Any()).Times(0)
+	f.empties(f.closes(true))
+
+	require.NoError(t, f.svc.Redelete(context.Background(), tenant, true))
+}
+
+func TestRedeleteAnswersTheFailureOfItsClosure(t *testing.T) {
+	f := newFix(t)
+	f.transactions()
+	f.deletion.EXPECT().Close(gomock.Any(), tenant, start).Return(false, errKeyService)
+
+	assert.ErrorIs(t, f.svc.Redelete(context.Background(), tenant, true), errKeyService)
+}
+
 func TestDeleteOfAClosedTenantWritesNoSecondEntryAndResumes(t *testing.T) {
 	f := newFix(t)
 	f.transactions()

@@ -10,6 +10,14 @@ SELECT set_config('lock_timeout', sqlc.arg(timeout)::text, true)::text;
 -- The exclusive side of the lock every write of the tenant holds shared (LLD §3.10).
 SELECT pg_advisory_xact_lock(tenant_lock_key(sqlc.arg(tenant_id)::uuid));
 
+-- name: ClaimTenants :many
+-- The tenants after the given one that hold a record or a closure row, closed ones included. The claim function reads
+-- across tenants (LLD §9.1 step 4).
+SELECT tenant_id::uuid AS tenant_id FROM claim_tenants(sqlc.narg(after)::uuid, sqlc.arg(page_size)::int);
+
+-- name: TenantClosed :one
+SELECT EXISTS (SELECT 1 FROM tenant_closure WHERE tenant_id = sqlc.arg(tenant_id));
+
 -- name: InsertClosure :execrows
 INSERT INTO tenant_closure (tenant_id, closed_at) VALUES (sqlc.arg(tenant_id), sqlc.arg(closed_at))
 ON CONFLICT (tenant_id) DO NOTHING;

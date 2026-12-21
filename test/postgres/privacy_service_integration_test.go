@@ -325,6 +325,63 @@ func TestARecordThatChangesBetweenItsReadAndItsLockIsReadAgainAndErased(t *testi
 	assert.EqualValues(t, 2, f.keys.encrypts.Load(), "the record was sealed again after the other write")
 }
 
+func TestAReappliedErasureRemovesTheContactByItsStoredHashAndWritesNoRequestEntry(t *testing.T) {
+	f := newPrivacyFixture(t)
+	withAnn := f.create(t, "Acme", annBob).Client.ID
+	onlyBob := f.create(t, "Bolt", bobOnly).Client.ID
+	vend := f.vendor(t, f.tenant, "Beta", `[{"name":"Ann","email":"ann@acme.example"}]`)
+	before := tallyOf(t, f.tenant)
+	_, eventsBefore := outboxRows(t, f.tenant.String())
+
+	changed, err := f.privacy.Reapply(f.ctx(f.tenant), f.tenant, []string{shaOf(1, "ann@acme.example")})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, changed)
+	assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, withAnn))
+	_, version, _ := rowOf(t, withAnn)
+	assert.EqualValues(t, 2, version)
+	_, vendorVersion, _, _ := vendorRowOf(t, vend)
+	assert.EqualValues(t, 2, vendorVersion)
+	_, bobVersion, _ := rowOf(t, onlyBob)
+	assert.EqualValues(t, 1, bobVersion, "a record the hash is not in is not touched")
+	_, events := outboxRows(t, f.tenant.String())
+	assert.Len(t, events, len(eventsBefore)+2, "one change event per record")
+	assert.Len(t, entriesOf(t, f.tenant, "client.contact_erased"), 1)
+	assert.Len(t, entriesOf(t, f.tenant, "vendor.contact_erased"), 1)
+	assert.Empty(t, entriesOf(t, f.tenant, "privacy.contact_erasure"), "the request entry is Audit Log's already (LLD §9.1 step 5)")
+	assert.Equal(t, before.audits+2, tallyOf(t, f.tenant).audits)
+}
+
+func TestAReappliedErasureOfARecordAlreadyErasedChangesNothing(t *testing.T) {
+	f := newPrivacyFixture(t)
+	id := f.create(t, "Acme", annBob).Client.ID
+	hashes := []string{shaOf(1, "ann@acme.example")}
+	_, err := f.privacy.Reapply(f.ctx(f.tenant), f.tenant, hashes)
+	require.NoError(t, err)
+	before := tallyOf(t, f.tenant)
+
+	changed, err := f.privacy.Reapply(f.ctx(f.tenant), f.tenant, hashes)
+
+	require.NoError(t, err)
+	assert.Zero(t, changed)
+	assert.Equal(t, before, tallyOf(t, f.tenant))
+	_, version, _ := rowOf(t, id)
+	assert.EqualValues(t, 2, version)
+}
+
+func TestAReappliedErasureOfAnotherTenantsHashChangesNothing(t *testing.T) {
+	f := newPrivacyFixture(t)
+	id := f.create(t, "Acme", annBob).Client.ID
+	stranger := newID()
+
+	changed, err := f.privacy.Reapply(f.ctx(stranger), stranger, []string{shaOf(1, "ann@acme.example")})
+
+	require.NoError(t, err)
+	assert.Zero(t, changed)
+	_, version, _ := rowOf(t, id)
+	assert.EqualValues(t, 1, version)
+}
+
 func TestAClosedTenantRefusesAnErasureAndChangesNoRecord(t *testing.T) {
 	f := newPrivacyFixture(t)
 	id := f.create(t, "Acme", annBob).Client.ID
