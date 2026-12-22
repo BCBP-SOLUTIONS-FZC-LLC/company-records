@@ -151,6 +151,17 @@ if grep -q "OPENBAO_CA_FILE" <<<"$(document CronJob company-records-idempotency-
   echo "::error file=${BASE_VALUES},title=job secrets::a CronJob that does not reach OpenBao mounts its CA"
   FAILED=1
 fi
+# The restore runbook applies one template during a restore: the Job and its policy, and nothing that would start the API
+# or resume a CronJob.
+repair=$(helm template "${RELEASE_NAME}" "${CHART_DIR}" "${SHARED_SETS[@]}" --namespace "${NAMESPACE}" \
+  -f "${BASE_VALUES}" -f "${CHART_DIR}/values-prod.yaml" \
+  --set restoreRepair.enabled=true --set restoreRepair.restorePoint=2030-05-06T07:08:09Z \
+  --show-only templates/restore-repair-job.yaml)
+kinds=$(grep '^kind: ' <<<"${repair}" | sort | tr '\n' ' ')
+if [ "${kinds}" != "kind: Job kind: NetworkPolicy " ]; then
+  echo "::error file=${BASE_VALUES},title=restore repair::the runbook's command renders '${kinds}', not the Job and its NetworkPolicy"
+  FAILED=1
+fi
 probed=$(helm template "${RELEASE_NAME}" "${CHART_DIR}" "${SHARED_SETS[@]}" --namespace "${NAMESPACE}" \
   -f "${BASE_VALUES}" -f "${CHART_DIR}/values-prod.yaml" --set encryption.probeTenantId=0197c000-0000-7000-8000-000000000001)
 if ! grep -q -A1 "name: ENCRYPTION_PROBE_TENANT_ID" <<<"${probed}"; then
