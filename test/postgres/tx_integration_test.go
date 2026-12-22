@@ -125,16 +125,26 @@ func TestADeadlockReRunsTheWholeTransaction(t *testing.T) {
 	defer cancel()
 	var runs atomic.Int32
 	held := []chan struct{}{make(chan struct{}), make(chan struct{})}
+	done := []chan struct{}{make(chan struct{}), make(chan struct{})}
 	errs := make([]error, 2)
 	var wg sync.WaitGroup
 	for i, order := range [][]uuid.UUID{{first, second}, {second, first}} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer close(done[i])
 			attempt := 0
 			errs[i] = tr.RunInTx(ctx, func(ctx context.Context) error {
 				attempt++
 				runs.Add(1)
+				if attempt > 1 {
+					// Started at once, the second run could take its row before the other wakes and deadlock again.
+					select {
+					case <-done[1-i]:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
 				tx, _ := postgres.TxFrom(ctx)
 				if _, err := tx.Exec(ctx, `SELECT 1 FROM client WHERE id = $1 FOR UPDATE`, order[0]); err != nil {
 					return err
