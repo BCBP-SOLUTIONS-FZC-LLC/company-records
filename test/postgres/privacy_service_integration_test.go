@@ -218,6 +218,27 @@ func TestAnErasureOfAnAddressNoRecordHoldsWritesOnlyTheRequestEntry(t *testing.T
 	assert.Equal(t, before.audits+1, after.audits)
 }
 
+func TestAnErasureOnAnEmptyLookupRecordsAHashThatAReplayRemovesARestoredContactBy(t *testing.T) {
+	f := newPrivacyFixture(t)
+
+	got, err := f.privacy.Erase(f.ctx(f.tenant), f.owner(f.tenant), f.request("Ann@Acme.example"))
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	hash := shaOf(1, "ann@acme.example")
+	entries := entriesOf(t, f.tenant, "privacy.contact_erasure")
+	require.Len(t, entries, 1)
+	require.Contains(t, entries[0], hash)
+
+	// A restore brings back a record that held the address before the request.
+	restored := f.create(t, "Acme", annBob).Client.ID
+	changed, err := f.privacy.Reapply(f.ctx(f.tenant), f.tenant, []string{hash})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, changed)
+	assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, restored))
+}
+
 func TestAnAccessRequestReadsTheMatchingContactsAndWritesOnlyItsEntry(t *testing.T) {
 	f := newPrivacyFixture(t)
 	c := f.create(t, "Acme", annBob).Client.ID

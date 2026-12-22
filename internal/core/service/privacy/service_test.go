@@ -391,7 +391,7 @@ func TestEraseHashesTheAddressUnderEveryKeyVersionTheLookupHolds(t *testing.T) {
 	assert.Equal(t, []string{"key-version", "hash", "hash", "hash", "begin", "audit:privacy.contact_erasure", "end"}, f.order)
 }
 
-func TestEraseOfAnAddressNoRecordHoldsStillWritesTheRequestEntryAndCallsNoKeyService(t *testing.T) {
+func TestEraseOnAnEmptyLookupStillRecordsTheHashUnderTheLatestKeyVersion(t *testing.T) {
 	f := newFix(t)
 	f.versions()
 
@@ -399,9 +399,9 @@ func TestEraseOfAnAddressNoRecordHoldsStillWritesTheRequestEntryAndCallsNoKeySer
 
 	require.NoError(t, err)
 	assert.Empty(t, got)
-	assert.Equal(t, []string{"begin", "audit:privacy.contact_erasure", "end"}, f.order)
+	assert.Equal(t, []string{"key-version", "hash", "begin", "audit:privacy.contact_erasure", "end"}, f.order)
 	require.Len(t, f.entries, 1)
-	assert.JSONEq(t, `{"basis":"data_subject_request","reference":"DSR-2030-1","records":[],"contact_hashes":[],
+	assert.JSONEq(t, `{"basis":"data_subject_request","reference":"DSR-2030-1","records":[],"contact_hashes":["`+hashOf(3, "ann@acme.example")+`"],
 		"request_id":"00000000-0000-7000-8000-0000000000c1","part":1,"parts":1}`, asJSON(t, f.entries[0].Metadata))
 }
 

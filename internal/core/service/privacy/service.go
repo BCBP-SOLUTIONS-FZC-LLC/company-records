@@ -103,6 +103,19 @@ func (s *Service) Erase(ctx context.Context, id identity.Identity, r Request) ([
 	if err != nil {
 		return nil, err
 	}
+	// An empty lookup was not searched, and the entry still needs a hash: a restore can bring back a contact that was
+	// removed before this request, and its replay has only the entry (LLD §9.1 step 5).
+	if len(hashes) == 0 {
+		latest, err := s.d.Crypto.LatestKeyVersion(ctx, id.TenantID)
+		if err != nil {
+			return nil, err
+		}
+		hash, err := s.d.Crypto.Hash(ctx, id.TenantID, latest, contact.NormalizeEmail(r.Email))
+		if err != nil {
+			return nil, err
+		}
+		hashes = []string{hash}
+	}
 	if err := s.requested(ctx, id, ActionErasure, r, refs, map[string]any{"contact_hashes": hashes}); err != nil {
 		return nil, err
 	}
