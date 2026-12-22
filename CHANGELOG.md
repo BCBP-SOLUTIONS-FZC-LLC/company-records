@@ -8,6 +8,7 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 
 - A peer answer read as bytes that runs past its call's size limit is refused whole (`ErrAnswerTooLarge`) and not retried; it was cut at the limit and passed on as the whole answer.
 - The department-approver check admits nobody for the zero department id, as the membership check already did.
+- A contact erasure replayed after a restore reaches the contacts restored under an earlier key version than the erasure recorded. It was applied to no record, and the erased contact came back.
 
 ### Changed
 

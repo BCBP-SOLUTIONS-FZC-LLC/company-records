@@ -49,15 +49,22 @@ type Deps struct {
 	Audit    port.AuditTrail
 	Crypto   port.Encrypter
 	Clock    port.Clock
+	// ClientPages and VendorPages read the whole register for a replayed erasure the lookup cannot answer.
+	ClientPages port.ClientPager
+	VendorPages port.VendorPager
 }
+
+// replayPage is how many records one read of a replayed erasure lists.
+const replayPage = 100
 
 type Service struct {
 	d     Deps
+	page  int
 	newID func() uuid.UUID
 }
 
 func New(d Deps) *Service {
-	return &Service{d: d, newID: func() uuid.UUID { return uuid.Must(uuid.NewV7()) }}
+	return &Service{d: d, page: replayPage, newID: func() uuid.UUID { return uuid.Must(uuid.NewV7()) }}
 }
 
 // Request is a privacy request. Reference names no person.
@@ -120,22 +127,86 @@ func (s *Service) Reapply(ctx context.Context, tenantID uuid.UUID, hashes []stri
 	if err != nil {
 		return 0, err
 	}
-	refs, err := s.d.Finder.Find(ctx, tenantID, hashes)
-	if err != nil {
-		return 0, err
-	}
 	id := identity.Identity{TenantID: tenantID, System: true}
 	changed := 0
-	for _, ref := range refs {
+	err = s.recordsToReapply(ctx, tenantID, hashes, func(ref port.RecordRef) error {
 		done, err := s.erase(ctx, id, ref, drop)
-		if err != nil {
-			return changed, err
-		}
 		if done {
 			changed++
 		}
+		return err
+	})
+	return changed, err
+}
+
+// recordsToReapply passes each record that may hold a recorded address to fn. The restored lookup is read only when
+// every key version it holds is one the erasure recorded a hash under. Otherwise the key was rotated and the hashes
+// replaced between the restore point and the erasure, a restored row would match nothing, and every client and vendor
+// of the tenant is passed for its addresses to be compared (LLD §9.1 step 5, Appendix A S3-9).
+func (s *Service) recordsToReapply(ctx context.Context, tenantID uuid.UUID, hashes []string, fn func(port.RecordRef) error) error {
+	recorded, err := keyVersions(hashes)
+	if err != nil {
+		return err
 	}
-	return changed, nil
+	held, err := s.d.Finder.KeyVersions(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(held, func(v int) bool { return !slices.Contains(recorded, v) }) {
+		return s.everyRecord(ctx, tenantID, fn)
+	}
+	refs, err := s.d.Finder.Find(ctx, tenantID, hashes)
+	if err != nil {
+		return err
+	}
+	for _, ref := range refs {
+		if err := fn(ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// everyRecord passes every client and then every vendor of the tenant to fn, a page at a time.
+func (s *Service) everyRecord(ctx context.Context, tenantID uuid.UUID, fn func(port.RecordRef) error) error {
+	clients := func(after *uuid.UUID) ([]uuid.UUID, error) {
+		page, err := s.d.ClientPages.ListAfter(ctx, tenantID, after, s.page)
+		ids := make([]uuid.UUID, len(page))
+		for i, c := range page {
+			ids[i] = c.ID
+		}
+		return ids, err
+	}
+	vendors := func(after *uuid.UUID) ([]uuid.UUID, error) {
+		page, err := s.d.VendorPages.ListAfter(ctx, tenantID, after, s.page)
+		ids := make([]uuid.UUID, len(page))
+		for i, v := range page {
+			ids[i] = v.ID
+		}
+		return ids, err
+	}
+	for _, kind := range []struct {
+		name string
+		page func(*uuid.UUID) ([]uuid.UUID, error)
+	}{{port.KindClient, clients}, {port.KindVendor, vendors}} {
+		var after *uuid.UUID
+		for {
+			ids, err := kind.page(after)
+			if err != nil {
+				return err
+			}
+			for _, rowID := range ids {
+				if err := fn(port.RecordRef{Kind: kind.name, ID: rowID}); err != nil {
+					return err
+				}
+			}
+			if len(ids) < s.page {
+				break
+			}
+			after = &ids[len(ids)-1]
+		}
+	}
+	return nil
 }
 
 // dropper removes from a record's contacts those an erasure names and says whether any went. It may call the key
@@ -153,15 +224,9 @@ func dropEmail(email string) dropper {
 // dropHashes names the contacts by the keyed hashes of an erasure the audit trail recorded: a contact goes when its
 // address hashes under the key version of a stored hash to that hash.
 func (s *Service) dropHashes(tenantID uuid.UUID, hashes []string) (dropper, error) {
-	versions := make([]int, 0, len(hashes))
-	for _, h := range hashes {
-		v, err := keyVersionOf(h)
-		if err != nil {
-			return nil, err
-		}
-		if !slices.Contains(versions, v) {
-			versions = append(versions, v)
-		}
+	versions, err := keyVersions(hashes)
+	if err != nil {
+		return nil, err
 	}
 	return func(ctx context.Context, list []contact.Contact) ([]contact.Contact, bool, error) {
 		kept := make([]contact.Contact, 0, len(list))
@@ -180,6 +245,21 @@ func (s *Service) dropHashes(tenantID uuid.UUID, hashes []string) (dropper, erro
 		}
 		return kept, len(kept) != len(list), nil
 	}, nil
+}
+
+// keyVersions are the key versions of the stored hashes, each once.
+func keyVersions(hashes []string) ([]int, error) {
+	versions := make([]int, 0, len(hashes))
+	for _, h := range hashes {
+		v, err := keyVersionOf(h)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(versions, v) {
+			versions = append(versions, v)
+		}
+	}
+	return versions, nil
 }
 
 // keyVersionOf reads the version of a hash written "v<n>:<digest>" (LLD §6.2 item 4).

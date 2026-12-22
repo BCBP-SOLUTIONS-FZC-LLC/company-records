@@ -101,7 +101,7 @@ func restoreRepair(ctx context.Context, cfg *config.Config, log port.Logger, m p
 	privacyService := privacy.New(privacy.Deps{
 		Run: runner, Finder: pgcontact.NewFinder(pool), Clients: pgclient.NewStore(pool), Vendors: pgvendor.NewStore(pool),
 		Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(pool), Outbox: postgres.NewOutbox(), Audit: trail,
-		Crypto: keys, Clock: clock,
+		Crypto: keys, Clock: clock, ClientPages: pgclient.NewStore(pool), VendorPages: pgvendor.NewStore(pool),
 	})
 	recordsService := records.New(records.Deps{
 		Run: transactor, Deletion: pgtenant.NewStore(restoreLockWait), Audit: trail, Clock: clock, Budget: restoreDeleteBudget,

@@ -72,7 +72,7 @@ func newPrivacyFixture(t *testing.T) *privacyFixture {
 		Run: runner, Finder: pgcontact.NewFinder(pool), Clients: pgclient.NewStore(pool), Vendors: pgvendor.NewStore(pool),
 		Contacts: faultyContacts{pgcontact.NewStore(), base.faults}, Epoch: faultyEpoch{pgstate.NewStore(pool), base.faults},
 		Outbox: faultyOutbox{postgres.NewOutbox(), base.faults}, Audit: faultyAudit{audittrail.New(enq), base.faults},
-		Crypto: f.keys, Clock: clock,
+		Crypto: f.keys, Clock: clock, ClientPages: pgclient.NewStore(pool), VendorPages: pgvendor.NewStore(pool),
 	})
 	return f
 }
@@ -429,6 +429,39 @@ func TestAReappliedErasureOfAnotherTenantsHashChangesNothing(t *testing.T) {
 	assert.Zero(t, changed)
 	_, version, _ := rowOf(t, id)
 	assert.EqualValues(t, 1, version)
+}
+
+func TestAReappliedErasureReachesContactsRestoredUnderAnOlderKeyVersionThanItRecorded(t *testing.T) {
+	f := newPrivacyFixture(t)
+	withAnn := f.create(t, "Acme", annBob).Client.ID
+	onlyBob := f.create(t, "Bolt", bobOnly).Client.ID
+	vend := f.vendor(t, f.tenant, "Beta", `[{"name":"Ann","email":"ann@acme.example"}]`)
+
+	// The restored rows hold version 1; the erasure recorded after the restore point hashed at version 2.
+	changed, err := f.privacy.Reapply(f.ctx(f.tenant), f.tenant, []string{shaOf(2, "ann@acme.example")})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, changed)
+	assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, withAnn))
+	assert.Empty(t, hashesOf(t, f.tenant, vend))
+	_, bobVersion, _ := rowOf(t, onlyBob)
+	assert.EqualValues(t, 1, bobVersion)
+}
+
+func TestAReappliedErasureReachesEveryRecordWhenOnlySomeWereRehashedAtTheRestorePoint(t *testing.T) {
+	f := newPrivacyFixture(t)
+	behind := f.create(t, "Acme", annBob).Client.ID
+	rehashed := f.create(t, "Bolt", annOnly).Client.ID
+	_, err := admin(t).Exec(context.Background(), `UPDATE contact_lookup SET email_hmac = $2 WHERE client_id = $1`,
+		rehashed, shaOf(2, "ann@acme.example"))
+	require.NoError(t, err)
+
+	changed, err := f.privacy.Reapply(f.ctx(f.tenant), f.tenant, []string{shaOf(2, "ann@acme.example")})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, changed)
+	assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, behind))
+	assert.Empty(t, f.contactsOf(t, f.tenant, rehashed))
 }
 
 func TestAClosedTenantRefusesAnErasureAndChangesNoRecord(t *testing.T) {
