@@ -175,7 +175,7 @@ func (f *fix) mark(step string) { f.order = append(f.order, step) }
 
 // versions makes the lookup hold hashes under these key versions.
 func (f *fix) versions(v ...int) {
-	f.finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return(v, nil)
+	f.finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return(v, nil).MinTimes(1).MaxTimes(2)
 }
 
 // found makes the lookup name these records for the hashes of the address under each version.
@@ -306,7 +306,7 @@ func TestEraseRemovesTheContactFromTheClientAndKeepsTheRestOfTheRecord(t *testin
 	require.NoError(t, err)
 	assert.Equal(t, []Ref{{Kind: port.KindClient, ID: rowID}}, got)
 	assert.Equal(t, []string{
-		"hash", "hash",
+		"key-version", "hash", "hash",
 		"begin", "audit:privacy.contact_erasure", "end",
 		"decrypt", "encrypt", "key-version", "hash",
 		"begin", "lock", "update", "replace", "event", "audit:client.contact_erased", "end",
@@ -382,13 +382,13 @@ func TestEraseDropsTheObjectWhenTheLastContactOfAClientWithNothingElseGoes(t *te
 func TestEraseHashesTheAddressUnderEveryKeyVersionTheLookupHolds(t *testing.T) {
 	f := newFix(t)
 	f.versions(1, 12)
-	f.found([]string{hashOf(1, annAddress), hashOf(12, annAddress)})
+	f.found([]string{hashOf(1, annAddress), hashOf(3, annAddress), hashOf(12, annAddress)})
 
 	got, err := f.svc.Erase(context.Background(), tenantAdmin, asked)
 
 	require.NoError(t, err)
 	assert.Empty(t, got)
-	assert.Equal(t, []string{"hash", "hash", "begin", "audit:privacy.contact_erasure", "end"}, f.order)
+	assert.Equal(t, []string{"key-version", "hash", "hash", "hash", "begin", "audit:privacy.contact_erasure", "end"}, f.order)
 }
 
 func TestEraseOfAnAddressNoRecordHoldsStillWritesTheRequestEntryAndCallsNoKeyService(t *testing.T) {
@@ -447,8 +447,8 @@ func TestARequestEntryOfManyRecordsIsSplitIntoPartsThatEachStayUnderTheMetadataL
 
 	require.NoError(t, err)
 	require.Len(t, f.entries, 3)
-	assert.Equal(t, []string{"hash", "hash", "hash", "begin", "audit:privacy.contact_erasure", "audit:privacy.contact_erasure",
-		"audit:privacy.contact_erasure", "end", "read"}, f.order[:9], "every part is written, in one transaction, before a record is read")
+	assert.Equal(t, []string{"key-version", "hash", "hash", "hash", "begin", "audit:privacy.contact_erasure", "audit:privacy.contact_erasure",
+		"audit:privacy.contact_erasure", "end", "read"}, f.order[:10],"every part is written, in one transaction, before a record is read")
 	var listed []string
 	for i, e := range f.entries {
 		assert.Equal(t, []string{reqID.String(), "7", strconv.Itoa(i + 1)}, e.KeyParts)
@@ -999,7 +999,7 @@ func TestAccessGivesTheContactOfEachMatchingRecordWithItsNameAfterTheRequestEntr
 		{Ref: Ref{Kind: port.KindClient, ID: rowID}, Name: "Acme", Contact: ann},
 		{Ref: Ref{Kind: port.KindVendor, ID: rowID}, Name: "Beta", Contact: ann},
 	}, got)
-	assert.Equal(t, []string{"hash", "hash", "begin", "audit:privacy.contact_access", "end", "decrypt", "decrypt"}, f.order,
+	assert.Equal(t, []string{"key-version", "hash", "hash", "begin", "audit:privacy.contact_access", "end", "decrypt", "decrypt"}, f.order,
 		"the request is on the audit trail before any contact is read")
 	require.Len(t, f.entries, 1)
 	assert.Equal(t, "privacy.contact_access", f.entries[0].Action)

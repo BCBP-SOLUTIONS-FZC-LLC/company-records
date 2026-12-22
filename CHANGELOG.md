@@ -10,6 +10,7 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 - The department-approver check admits nobody for the zero department id, as the membership check already did.
 - A contact erasure replayed after a restore reaches the contacts restored under an earlier key version than the erasure recorded. It was applied to no record, and the erased contact came back.
 - A privacy request over more than about 100 records is on the audit trail. Its entry passed the audit library's metadata limit and was dropped while the request went ahead. The records are now listed over entries of 50, each with the contact hashes and its part number, and an entry the library would refuse fails its write.
+- An erasure, an access request or a client match no longer misses a record while the contact re-hash runs. The address is also hashed under the key's latest version, and the search repeats when the versions of the lookup moved under it.
 
 ### Changed
 

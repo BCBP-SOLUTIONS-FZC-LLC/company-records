@@ -22,7 +22,8 @@ var errKeyService = errors.New("the key service failed")
 
 // holds makes the lookup of the tenant name these records for the address.
 func (f *fix) holds(refs ...port.RecordRef) {
-	f.finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return([]int{2}, nil)
+	f.finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return([]int{2}, nil).Times(2)
+	f.crypto.EXPECT().LatestKeyVersion(gomock.Any(), tenant).Return(2, nil)
 	f.crypto.EXPECT().Hash(gomock.Any(), tenant, 2, "ann@acme.example").Return("v2:ann", nil)
 	f.finder.EXPECT().Find(gomock.Any(), tenant, []string{"v2:ann"}).Return(refs, nil)
 }
