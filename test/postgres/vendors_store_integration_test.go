@@ -306,6 +306,32 @@ func TestTheListFiltersPagesAndNamesTradesWithoutAQueryPerVendor(t *testing.T) {
 	assert.True(t, slices.IsSortedFunc(alpha.Trades, func(a, b vendor.TradeRef) int { return bytes.Compare([]byte(a.Name), []byte(b.Name)) }))
 }
 
+func TestTheVendorListOrdersNamesBytewiseAndPagesOnWhenTheFilterChanges(t *testing.T) {
+	f := newVendorStoreFixture(t)
+	civil := f.trade(t, f.tenant, "Civil", false)
+	f.add(t, vendor.Vendor{Name: "zulu"})
+	f.add(t, vendor.Vendor{Name: "Émile", Trades: refs(civil)})
+	f.add(t, vendor.Vendor{Name: "Apple", Trades: refs(civil)})
+	f.add(t, vendor.Vendor{Name: "éclair"})
+	ctx := tenant2ctx(f.tenant)
+	list := func(q vendor.ListQuery) (names []string, es []vendor.Entry) {
+		es, err := f.store.List(ctx, f.tenant, q)
+		require.NoError(t, err)
+		for _, e := range es {
+			names = append(names, e.Name)
+		}
+		return names, es
+	}
+
+	all, entries := list(vendor.ListQuery{Limit: 10})
+	require.Equal(t, []string{"Apple", "zulu", "éclair", "Émile"}, all, "lower-cased names compared byte by byte, not by the database collation")
+	after := entries[1].Position()
+	next, _ := list(vendor.ListQuery{Limit: 2, After: &after})
+	assert.Equal(t, []string{"éclair", "Émile"}, next)
+	filtered, _ := list(vendor.ListQuery{Limit: 2, After: &after, TradeID: &civil.ID})
+	assert.Equal(t, []string{"Émile"}, filtered, "a filter added between pages applies from the same position")
+}
+
 func TestTheRecordsReadOfVendorsIsInIdOrderArchivedIncludedWithoutTradesAndPagesByKeyset(t *testing.T) {
 	f := newVendorStoreFixture(t)
 	civil := f.trade(t, f.tenant, "Civil", false)

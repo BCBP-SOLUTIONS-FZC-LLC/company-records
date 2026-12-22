@@ -5,8 +5,11 @@ package postgres_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -108,6 +111,67 @@ func TestAWriteBehindTheClosureLockAnswersServiceUnavailable(t *testing.T) {
 	})
 
 	assert.Equal(t, errcode.ServiceUnavailable, codeOf(t, err), "the pool's lock timeout ends the wait")
+}
+
+func TestADeadlockReRunsTheWholeTransaction(t *testing.T) {
+	tr := postgres.NewTransactor(longLockPool(t), port.NopMetrics{})
+	tenant, first, second := newID(), newID(), newID()
+	commitAs(t, "cr_app", tenant, func(tx pgx.Tx) {
+		for _, id := range []uuid.UUID{first, second} {
+			exec(t, tx, `INSERT INTO client (id, tenant_id, name, kind) VALUES ($1, $2, $3, 'owner')`, id, tenant, id.String())
+		}
+	})
+	ctx, cancel := context.WithTimeout(postgres.WithTenant(context.Background(), tenant), time.Minute)
+	defer cancel()
+	var runs atomic.Int32
+	held := []chan struct{}{make(chan struct{}), make(chan struct{})}
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i, order := range [][]uuid.UUID{{first, second}, {second, first}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			attempt := 0
+			errs[i] = tr.RunInTx(ctx, func(ctx context.Context) error {
+				attempt++
+				runs.Add(1)
+				tx, _ := postgres.TxFrom(ctx)
+				if _, err := tx.Exec(ctx, `SELECT 1 FROM client WHERE id = $1 FOR UPDATE`, order[0]); err != nil {
+					return err
+				}
+				if attempt == 1 {
+					close(held[i])
+					select {
+					case <-held[1-i]:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				_, err := tx.Exec(ctx, `SELECT 1 FROM client WHERE id = $1 FOR UPDATE`, order[1])
+				return err
+			})
+		}()
+	}
+	wg.Wait()
+
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	assert.EqualValues(t, 3, runs.Load(), "the database ends one of the two, and it runs again from the start")
+}
+
+func TestADeadlockThatPersistsAnswersServiceUnavailableAfterFiveRuns(t *testing.T) {
+	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
+	runs := 0
+
+	err := tr.RunInTx(postgres.WithTenant(context.Background(), newID()), func(ctx context.Context) error {
+		runs++
+		tx, _ := postgres.TxFrom(ctx)
+		_, err := tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'deadlock' USING ERRCODE = '40P01'; END $$`)
+		return err
+	})
+
+	assert.Equal(t, errcode.ServiceUnavailable, codeOf(t, err))
+	assert.Equal(t, 5, runs)
 }
 
 func TestDeletionRunsUnderTheDeletionRoleOnly(t *testing.T) {

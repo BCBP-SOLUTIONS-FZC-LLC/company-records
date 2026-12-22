@@ -49,6 +49,22 @@ func TestEachTableIsolatesTenantsUnderTheApplicationRole(t *testing.T) {
 
 		none := begin(t, "cr_app", uuid.Nil)
 		assert.Zero(t, count(t, none, "SELECT count(*) FROM "+table), "%s: no tenant setting reads nothing", table)
+
+		empty := begin(t, "cr_app", uuid.Nil)
+		exec(t, empty, `SELECT set_config('app.tenant_id', '', true)`)
+		assert.Zero(t, count(t, empty, "SELECT count(*) FROM "+table), "%s: an empty tenant setting reads nothing", table)
+	}
+
+	for _, in := range newWorld(newID()).inserts() {
+		tx := begin(t, "cr_app", uuid.Nil)
+		exec(t, tx, `SELECT set_config('app.tenant_id', '', true)`)
+		err := tryExec(tx, in.sql, in.args...)
+		require.Error(t, err, in.table)
+		if in.table == "library_item_version" {
+			assert.Equal(t, "23503", sqlState(err), "the version trigger finds no item without a tenant")
+			continue
+		}
+		assert.Contains(t, err.Error(), "row-level security", in.table)
 	}
 }
 
@@ -484,6 +500,86 @@ func TestClaimFunctionsReturnTenantsAndKeysOnly(t *testing.T) {
 
 	assert.Equal(t, "42501", sqlState(execErr(connect(t, "cr_app"), `SELECT * FROM claim_expired_idempotency_keys(1)`)), "cr_app cannot claim")
 	assert.Equal(t, "42501", sqlState(execErr(connect(t, "cr_relay"), `SELECT * FROM claim_hash_key_versions(NULL, 1)`)))
+
+	roles := []string{"cr_app", "cr_job", "cr_relay", "cr_audit_drainer", "cr_operator", "cr_tenant_delete"}
+	for function, grantee := range map[string]string{
+		"claim_expired_idempotency_keys(int)": "cr_job",
+		"claim_hash_key_versions(uuid, int)":  "cr_job",
+		"claim_tenants(uuid, int)":            "cr_app",
+	} {
+		var definer bool
+		var owner string
+		var config []string
+		var public bool
+		require.NoError(t, admin(t).QueryRow(context.Background(), `
+			SELECT p.prosecdef, pg_get_userbyid(p.proowner), p.proconfig,
+			  EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)
+			FROM pg_proc p WHERE p.oid = $1::regprocedure`, function).Scan(&definer, &owner, &config, &public), function)
+		assert.True(t, definer, "%s runs SECURITY DEFINER", function)
+		assert.Equal(t, "cr_system", owner, function)
+		assert.Equal(t, []string{"search_path=public, pg_temp"}, config, function)
+		assert.False(t, public, "%s is revoked from PUBLIC", function)
+		for _, role := range roles {
+			var may bool
+			require.NoError(t, admin(t).QueryRow(context.Background(), `SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE')`, role, function).Scan(&may))
+			assert.Equal(t, role == grantee, may, "%s executes %s", role, function)
+		}
+	}
+}
+
+func TestTheMigrationSeedsOneRestoreEpochThatStaysSingleAndPositive(t *testing.T) {
+	ctx := context.Background()
+	dsn := newDatabase(t)
+	require.NoError(t, postgres.Migrate(ctx, dsn, migrations.FS, nopLog{}))
+	conn, err := pgx.Connect(ctx, dsn)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close(ctx) }()
+
+	var rows, id, epoch int
+	require.NoError(t, conn.QueryRow(ctx, `SELECT count(*) OVER (), id, restore_epoch FROM service_state`).Scan(&rows, &id, &epoch))
+	assert.Equal(t, []int{1, 1, 1}, []int{rows, id, epoch})
+
+	assert.Equal(t, "23505", sqlState(execErr(conn, `INSERT INTO service_state (id) VALUES (1)`)), "a second row")
+	assert.Equal(t, "23514", sqlState(execErr(conn, `INSERT INTO service_state (id) VALUES (2)`)), "an id other than 1")
+	for _, value := range []int{0, -1} {
+		assert.Equal(t, "23514", sqlState(execErr(conn, `UPDATE service_state SET restore_epoch = $1`, value)), "restore_epoch %d", value)
+	}
+}
+
+func TestAClosedTenantsExpiredKeyIsStillDeleted(t *testing.T) {
+	tenant := newID()
+	commitAs(t, "cr_app", tenant, func(tx pgx.Tx) {
+		exec(t, tx, `INSERT INTO idempotency_key (tenant_id, idempotency_key, fingerprint, response_status, expires_at)
+			VALUES ($1, 'expired-key-1', 'f', 200, now() - interval '1 hour')`, tenant)
+	})
+	commitAs(t, "cr_app", tenant, func(tx pgx.Tx) { exec(t, tx, `INSERT INTO tenant_closure (tenant_id) VALUES ($1)`, tenant) })
+
+	assert.Equal(t, "CR001", sqlState(tryExec(begin(t, "cr_app", tenant), `UPDATE idempotency_key SET fingerprint = 'g' WHERE idempotency_key = 'expired-key-1'`)))
+	for role, tx := range map[string]pgx.Tx{"cr_job": begin(t, "cr_job", tenant), "cr_tenant_delete": beginDeletion(t, tenant)} {
+		tag, err := tx.Exec(context.Background(), `DELETE FROM idempotency_key WHERE idempotency_key = 'expired-key-1'`)
+		require.NoError(t, err, role)
+		assert.EqualValues(t, 1, tag.RowsAffected(), role)
+		require.NoError(t, tx.Rollback(context.Background()))
+	}
+}
+
+func TestLibraryItemVersionColumnLimits(t *testing.T) {
+	tenant, item := newID(), newID()
+	commitAs(t, "cr_app", tenant, func(tx pgx.Tx) {
+		exec(t, tx, `INSERT INTO library_item (id, tenant_id, kind, owning_department_id) VALUES ($1, $2, 'certificate', gen_random_uuid())`, item, tenant)
+	})
+	insert := func(number int, title, documents int) error {
+		return tryExec(begin(t, "cr_app", tenant), `INSERT INTO library_item_version (id, tenant_id, item_id, version_no, title, valid_until, recorded_by_subject_id, document_version_ids)
+			SELECT $1, $2, $3, $4, repeat('t', $5), current_date, gen_random_uuid(), ARRAY(SELECT gen_random_uuid() FROM generate_series(1, $6))`,
+			newID(), tenant, item, number, title, documents)
+	}
+
+	// The version trigger runs before the CHECK constraints, and reads 0 as a number already taken.
+	assert.Equal(t, "23505", sqlState(insert(0, 1, 0)), "version 0")
+	assert.Equal(t, "23514", sqlState(insert(1, 0, 0)), "an empty title")
+	assert.Equal(t, "23514", sqlState(insert(1, 301, 0)), "a title of 301 characters")
+	assert.Equal(t, "23514", sqlState(insert(1, 1, 21)), "21 documents")
+	assert.NoError(t, insert(1, 300, 20), "300 characters and 20 documents")
 }
 
 func execErr(c *pgx.Conn, sql string, args ...any) error {
@@ -559,6 +655,9 @@ func TestRolePrivileges(t *testing.T) {
 		var n int
 		require.NoError(t, drainer.QueryRow(ctx, `SELECT count(*) FROM pending_audit_entries WHERE tenant_id = $1`, w.tenant).Scan(&n))
 		assert.Equal(t, 1, n)
+		second := seed(t, newID())
+		require.NoError(t, drainer.QueryRow(ctx, `SELECT count(*) FROM pending_audit_entries WHERE tenant_id = ANY($1)`, []uuid.UUID{w.tenant, second.tenant}).Scan(&n))
+		assert.Equal(t, 2, n, "with no tenant setting it reads every tenant's entries")
 		assert.NoError(t, execErr(drainer, `UPDATE pending_audit_entries SET attempts = attempts + 1 WHERE tenant_id = $1`, w.tenant))
 		assert.NoError(t, execErr(drainer, `DELETE FROM pending_audit_entries WHERE tenant_id = $1`, uuid.New()))
 		assert.Equal(t, "42501", sqlState(execErr(connect(t, "cr_audit_drainer"), `SELECT 1 FROM client`)))
@@ -574,6 +673,7 @@ func TestRolePrivileges(t *testing.T) {
 		assert.Equal(t, "42501", sqlState(tryExec(begin(t, "cr_app", w.tenant), `DELETE FROM tenant_closure`)))
 		assert.Equal(t, "42501", sqlState(tryExec(begin(t, "cr_app", w.tenant), `DELETE FROM client`)))
 		assert.Equal(t, "42501", sqlState(tryExec(begin(t, "cr_app", w.tenant), `UPDATE pending_audit_entries SET attempts = 1`)))
+		assert.Equal(t, "42501", sqlState(tryExec(begin(t, "cr_app", w.tenant), `DELETE FROM pending_audit_entries`)))
 		assert.Equal(t, 1, count(t, begin(t, "cr_app", w.tenant), `SELECT restore_epoch FROM service_state`))
 	})
 

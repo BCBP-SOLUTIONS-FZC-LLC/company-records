@@ -114,6 +114,9 @@ func TestALeasedKeyIsTakenOverThenCompleted(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, existing)
 	})
+	var expires time.Time
+	require.NoError(t, admin(t).QueryRow(context.Background(), `SELECT expires_at FROM idempotency_key WHERE tenant_id = $1 AND idempotency_key = $2`, f.tenant, key).Scan(&expires))
+	assert.True(t, expires.Equal(f.now.Add(24*time.Hour)), "expires 24 h after the store's clock, got %s", expires)
 	f.in(t, func(ctx context.Context) {
 		rec, err := f.store.Lock(ctx, f.tenant, key)
 		require.NoError(t, err)
