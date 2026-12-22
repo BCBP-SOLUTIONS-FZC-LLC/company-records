@@ -13,6 +13,7 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 - An erasure, an access request or a client match no longer misses a record while the contact re-hash runs. The address is also hashed under the key's latest version, and the search repeats when the versions of the lookup moved under it.
 - The migrations apply under a migration role that is no superuser and cannot create roles. **Operator action required:** the platform's role setup creates the service's roles, grants `cr_tenant_delete` to `cr_app` (`INHERIT FALSE`) and makes `cr_migrator` a member of `cr_system`.
 - A first install runs its migration Job. The Job named a ServiceAccount that Helm creates only after the hooks; the migrator's account and its NetworkPolicy are now hooks before it.
+- A peer answer that times out or breaks off while it is read counts as the peer being unavailable, so the call is retried and answers `503`; it answered `500` with no retry.
 
 ### Changed
 

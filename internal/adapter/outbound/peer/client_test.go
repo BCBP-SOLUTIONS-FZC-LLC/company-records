@@ -335,6 +335,36 @@ func TestRawAnswerCutShortIsRetriedLikeATransportFailure(t *testing.T) {
 	assert.Equal(t, int32(2), calls.Load())
 }
 
+func TestADecodedAnswerThatBreaksOffIsUnavailableAndRetried(t *testing.T) {
+	for name, breakOff := range map[string]func(http.ResponseWriter, *http.Request){
+		"cut short": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "20")
+			_, _ = w.Write([]byte(`{"a":`))
+		},
+		"timed out": func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"a":`))
+			_ = http.NewResponseController(w).Flush()
+			<-r.Context().Done()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				breakOff(w, r)
+			}))
+			defer srv.Close()
+			var out map[string]any
+
+			err := New("p", srv.URL, nil).Do(context.Background(), Call{Method: http.MethodGet, Path: "/", Timeout: time.Second, Retries: 1, Response: &out})
+
+			assert.ErrorIs(t, err, ErrUnavailable)
+			assert.ErrorContains(t, err, "read answer")
+			assert.Equal(t, int32(2), calls.Load())
+		})
+	}
+}
+
 func TestInvalidMethodBuildsNoRequest(t *testing.T) {
 	c := New("p", "http://127.0.0.1:1", nil)
 	err := c.Do(context.Background(), Call{Method: "BAD METHOD", Path: "/x", Timeout: time.Second})
