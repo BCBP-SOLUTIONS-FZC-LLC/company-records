@@ -93,11 +93,13 @@ const getIdempotencyKey = `-- name: GetIdempotencyKey :one
 SELECT fingerprint, response_status, result_id, lease_until
 FROM idempotency_key
 WHERE tenant_id = $1 AND idempotency_key = $2
+  AND expires_at > $3::timestamptz
 `
 
 type GetIdempotencyKeyParams struct {
 	TenantID       uuid.UUID `db:"tenant_id"`
 	IdempotencyKey string    `db:"idempotency_key"`
+	Now            time.Time `db:"now"`
 }
 
 type GetIdempotencyKeyRow struct {
@@ -108,7 +110,7 @@ type GetIdempotencyKeyRow struct {
 }
 
 func (q *Queries) GetIdempotencyKey(ctx context.Context, arg GetIdempotencyKeyParams) (GetIdempotencyKeyRow, error) {
-	row := q.db.QueryRow(ctx, getIdempotencyKey, arg.TenantID, arg.IdempotencyKey)
+	row := q.db.QueryRow(ctx, getIdempotencyKey, arg.TenantID, arg.IdempotencyKey, arg.Now)
 	var i GetIdempotencyKeyRow
 	err := row.Scan(
 		&i.Fingerprint,
@@ -126,7 +128,10 @@ VALUES (
   $1, $2, $3, $4, $5,
   $6, $7
 )
-ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+ON CONFLICT (tenant_id, idempotency_key) DO UPDATE SET
+  fingerprint = EXCLUDED.fingerprint, response_status = EXCLUDED.response_status, result_id = EXCLUDED.result_id,
+  lease_until = EXCLUDED.lease_until, expires_at = EXCLUDED.expires_at, created_at = now()
+WHERE idempotency_key.expires_at <= $8::timestamptz
 RETURNING idempotency_key
 `
 
@@ -138,10 +143,13 @@ type InsertIdempotencyKeyParams struct {
 	ResultID       pgtype.UUID        `db:"result_id"`
 	LeaseUntil     pgtype.Timestamptz `db:"lease_until"`
 	ExpiresAt      time.Time          `db:"expires_at"`
+	Now            time.Time          `db:"now"`
 }
 
 // Idempotency keys (LLD §3.8, §4.3). Row-level security supplies the tenant; every query still filters by it.
-// A concurrent duplicate waits on the primary key, then inserts nothing and reads the committed row.
+// A concurrent duplicate waits on the primary key, then inserts nothing and reads the committed row. A row past its
+// expiry counts as absent (LLD §4.3) and is taken over whole. A live row is left as it is but locked, so it cannot go
+// before the read that follows.
 func (q *Queries) InsertIdempotencyKey(ctx context.Context, arg InsertIdempotencyKeyParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertIdempotencyKey,
 		arg.TenantID,
@@ -151,6 +159,7 @@ func (q *Queries) InsertIdempotencyKey(ctx context.Context, arg InsertIdempotenc
 		arg.ResultID,
 		arg.LeaseUntil,
 		arg.ExpiresAt,
+		arg.Now,
 	)
 	var idempotency_key string
 	err := row.Scan(&idempotency_key)

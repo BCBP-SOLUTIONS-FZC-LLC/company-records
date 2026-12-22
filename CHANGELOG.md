@@ -19,6 +19,8 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 - `CompanyRecordsPodRestarting` selects the containers the chart renders, `api` and `jobs`, in the service's pods; it selected a container that does not exist and could never fire.
 - The first security event, the first missing Catalog code and the first unmapped peer answer alert: the counters of fixed event names start at 0, and the other two alerts see a series that first appears already counting.
 - The chart takes `encryption.probeTenantId`, so the readiness check of the key store can check a key; the value was missing and the key checks were always skipped.
+- An `Idempotency-Key` past its 24 hours that the prune has not removed counts as absent: the request runs as a new one, where it replayed the old answer or refused with `422`.
+- A repeat that finds its key row deleted before it can read it inserts the row, where it went on as if it held one.
 
 ### Changed
 
