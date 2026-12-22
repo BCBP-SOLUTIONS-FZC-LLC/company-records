@@ -96,6 +96,24 @@ func TestAnAuditEntryOverTheMetadataLimitFailsTheChangeAndWritesNothing(t *testi
 	assert.Zero(t, n)
 }
 
+func TestTheTrailChecksAnEntryAgainstTheMetadataLimitItIsGiven(t *testing.T) {
+	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
+	require.NoError(t, err)
+	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
+	tenant := newID()
+	record := func(limit int) error {
+		return tr.RunInTenantTx(context.Background(), tenant, func(ctx context.Context) error {
+			return audittrail.New(enq, limit).Record(ctx, port.AuditEntry{
+				TenantID: tenant, Action: "privacy.contact_erasure", ActorID: newID(), OccurredAt: time.Now(),
+				KeyParts: []string{"request", "1"}, Metadata: map[string]any{"records": strings.Repeat("r", 200)},
+			})
+		})
+	}
+
+	require.ErrorIs(t, record(100), audit.ErrInvalidEntry)
+	require.NoError(t, record(0), "the same entry is within the library's default")
+}
+
 func TestAnAuditEntryOfARolledBackChangeIsNotWritten(t *testing.T) {
 	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
 	require.NoError(t, err)

@@ -105,6 +105,16 @@ func TestEveryVersionOfThePurposeThatIsNotDeletedOrQuarantinedPasses(t *testing.
 	assert.Len(t, s.seen, 3, "each version is read once")
 }
 
+func TestTheDocumentCheckIsTimedUnderItsOperationName(t *testing.T) {
+	s := newStub(t)
+	id := uuid.New()
+	s.answers[id.String()] = version(string(port.PurposeVendorPrequalification), "clean", false)
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest("tender-service", "document_version", "success", gomock.Any())
+
+	require.NoError(t, s.checker(t, m).Check(context.Background(), tenant, port.PurposeVendorPrequalification, []uuid.UUID{id}))
+}
+
 func TestNoVersionMeansNoCall(t *testing.T) {
 	s := newStub(t)
 

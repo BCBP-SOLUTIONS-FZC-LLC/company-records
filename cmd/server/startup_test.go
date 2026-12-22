@@ -9,8 +9,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/peer"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port/mocks"
 )
 
 func epoch(n int, err error) func(context.Context) (int, error) {
@@ -25,6 +27,15 @@ func TestCheckEpoch(t *testing.T) {
 	assert.ErrorIs(t, checkEpoch(ctx, epoch(4, nil), epoch(3, nil)), ErrEpochBehind, "a database below the entry refuses")
 	assert.ErrorContains(t, checkEpoch(ctx, epoch(0, errors.New("sealed")), epoch(3, nil)), "restore epoch entry")
 	assert.ErrorContains(t, checkEpoch(ctx, epoch(3, nil), epoch(0, errors.New("down"))), "service_state")
+}
+
+func TestPeerProbeIsTimedUnderItsOperationName(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest("tender", "health_probe", "success", gomock.Any())
+
+	require.NoError(t, peerProbe(peer.New("tender", srv.URL, nil, peer.WithMetrics(m)))(context.Background()))
 }
 
 func TestPeerProbeReportsThePeersLivenessAnswer(t *testing.T) {

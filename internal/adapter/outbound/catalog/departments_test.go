@@ -85,6 +85,21 @@ func TestResolve(t *testing.T) {
 	assert.Equal(t, errcode.DepartmentsUnavailable, e.Code)
 }
 
+func TestTheDepartmentReadIsTimedUnderItsOperationName(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"departments":[{"id":"` + uuid.NewString() + `","code":"TENDER_BD"},` +
+			`{"id":"` + uuid.NewString() + `","code":"PROCUREMENT"},{"id":"` + uuid.NewString() + `","code":"CONTRACTS"}]}`))
+	}))
+	defer srv.Close()
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest("catalog", "departments", "success", gomock.Any())
+	d := NewDepartments(peer.New("catalog", srv.URL, nil, peer.WithMetrics(m)), time.Second)
+
+	_, err := d.Resolve(context.Background(), uuid.New())
+
+	require.NoError(t, err)
+}
+
 func TestResolve_ACodeTheCatalogNoLongerKnows_IsCountedAndAdmitsNobody(t *testing.T) {
 	bd := uuid.New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

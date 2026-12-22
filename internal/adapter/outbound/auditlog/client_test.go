@@ -14,8 +14,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/peer"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port/mocks"
 )
 
 var (
@@ -113,6 +115,18 @@ func TestTenantEntriesReadsEachPageAsTheServiceAccountAndGivesTheOldestFirst(t *
 		assert.Equal(t, "iam-system", h.Get("x-tenant-roles"))
 		assert.Empty(t, h.Get("x-tenant-id"))
 	}
+}
+
+func TestTheEntryReadIsTimedUnderItsOperationName(t *testing.T) {
+	s := newStub(t, func(_ map[string][]string, w http.ResponseWriter) { page(w, "") })
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest("audit-log", "events_read", "success", gomock.Any())
+	c := New(peer.New("audit-log", s.srv.URL, nil, peer.WithMetrics(m)), 2*time.Second)
+	c.now = func() time.Time { return from.Add(time.Hour) }
+
+	_, err := c.TenantEntries(context.Background(), tenant, from, types)
+
+	require.NoError(t, err)
 }
 
 func TestTenantEntriesOfAnEmptyRangeGiveNone(t *testing.T) {

@@ -13,8 +13,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/peer"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port/mocks"
 )
 
 var (
@@ -96,6 +98,16 @@ func TestDepartedTenantsListsEachTenantOnceInIDOrderWhateverKeyOrStateIsListed(t
 		assert.Equal(t, "iam-system", h.Get("x-tenant-roles"))
 		assert.Empty(t, h.Get("x-tenant-id"), "the route belongs to no tenant")
 	}
+}
+
+func TestTheRegisterReadIsTimedUnderItsOperationName(t *testing.T) {
+	s := newRegister(t, func(_ map[string][]string, w http.ResponseWriter) { _, _ = w.Write([]byte(registerPage(""))) })
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest("tender-service", "key_destructions", "success", gomock.Any())
+
+	_, err := NewDestructions(peer.New("tender-service", s.srv.URL, nil, peer.WithMetrics(m)), time.Second).DepartedTenants(context.Background(), point)
+
+	require.NoError(t, err)
 }
 
 func TestDepartedTenantsOfAnEmptyRegisterGiveNone(t *testing.T) {
