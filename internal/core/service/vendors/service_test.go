@@ -546,6 +546,87 @@ func TestCreateReturnsTheFailureOfAnyStepAndReleasesTheKey(t *testing.T) {
 	}
 }
 
+func TestCreateRepeatWhileTheLeaseLivesIsInFlightAndAfterItPassedRunsTheCheckAgain(t *testing.T) {
+	fields := body(t, fmt.Sprintf(`{"name":"Acme","prequalification_document_ids":["%s"]}`, docA))
+	leasedUntil := func(until time.Time) *idempotency.Record {
+		return &idempotency.Record{Fingerprint: key.Fingerprint, LeaseUntil: &until}
+	}
+
+	f := newFix(t)
+	f.departments()
+	f.keys.EXPECT().Lease(gomock.Any(), tenant, key.Value, key.Fingerprint, gomock.Any()).Return(leasedUntil(now.Add(time.Nanosecond)), nil)
+	_, err := f.svc.Create(context.Background(), procurementUser, key, fields)
+	assert.Equal(t, "IDEMPOTENCY_KEY_IN_FLIGHT", codeOf(t, err))
+	assert.Equal(t, []string{"begin", "end"}, f.order, "nothing is checked, written or released")
+
+	f = newFix(t)
+	f.departments()
+	f.keys.EXPECT().Lease(gomock.Any(), tenant, key.Value, key.Fingerprint, gomock.Any()).Return(leasedUntil(now), nil)
+	f.keys.EXPECT().TakeOver(gomock.Any(), tenant, key.Value, now.Add(30*time.Second)).Return(nil)
+	f.keys.EXPECT().Lock(gomock.Any(), tenant, key.Value).Return(leasedUntil(now.Add(30*time.Second)), nil)
+	f.keys.EXPECT().Complete(gomock.Any(), tenant, key.Value, idempotency.Result{Status: 201, ID: rowID}).Return(nil)
+	f.documentsPass(docA)
+	f.recorded()
+	var got vendor.Vendor
+	f.inserted(&got)
+	res, err := f.svc.Create(context.Background(), procurementUser, key, fields)
+	require.NoError(t, err)
+	assert.False(t, res.Replayed)
+	assert.Contains(t, f.order, "check-documents")
+	assert.Equal(t, []uuid.UUID{docA}, got.DocumentIDs)
+}
+
+func TestCreateStopsAtTheFirstReferenceItRefuses(t *testing.T) {
+	fields := fmt.Sprintf(`{"name":"Acme","trade_ids":["%s"],"client_approvals":{"%s":"approved"},"prequalification_document_ids":["%s"]}`,
+		tradeA, clientX, docA)
+	cases := map[string]struct {
+		prep            func(f *fix)
+		code, extension string
+		refused         uuid.UUID
+	}{
+		"a retired trade asks neither the clients nor the documents": {
+			func(f *fix) {
+				f.trades.EXPECT().Find(gomock.Any(), tenant, []uuid.UUID{tradeA}).Return([]trade.Trade{gone(tradeA, "Civil")}, nil)
+			}, "TRADE_REFERENCE_INVALID", "trade_ids", tradeA,
+		},
+		"a missing client does not ask the documents": {
+			func(f *fix) {
+				f.trades.EXPECT().Find(gomock.Any(), tenant, []uuid.UUID{tradeA}).Return([]trade.Trade{inUse(tradeA, "Civil")}, nil)
+				f.store.EXPECT().MissingClients(gomock.Any(), tenant, []uuid.UUID{clientX}).Return([]uuid.UUID{clientX}, nil)
+			}, "CLIENT_REFERENCE_INVALID", "client_ids", clientX,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t)
+			f.departments()
+			f.leaseOnly()
+			c.prep(f)
+
+			_, err := f.svc.Create(context.Background(), procurementUser, key, body(t, fields))
+
+			assert.Equal(t, c.code, codeOf(t, err))
+			assert.Equal(t, []string{c.refused.String()}, extension(t, err, c.extension))
+		})
+	}
+}
+
+func TestCreateWithNotesAloneSealsAnEmptyContactList(t *testing.T) {
+	f := newFix(t)
+	f.departments()
+	f.leased(idempotency.Result{Status: 201, ID: rowID})
+	f.recorded()
+	var got vendor.Vendor
+	f.inserted(&got)
+
+	_, err := f.svc.Create(context.Background(), procurementUser, key, body(t, `{"name":"Acme","notes":"pays late"}`))
+
+	require.NoError(t, err)
+	assert.Contains(t, got.Ciphertext, `"contacts":[]`)
+	assert.Contains(t, got.Ciphertext, `"notes":"pays late"`)
+	assert.NotContains(t, f.order, "hash")
+}
+
 func TestCreateRepeatAnswersTheVendorAsItStandsNowWithoutAnyCheck(t *testing.T) {
 	f := newFix(t)
 	f.departments()

@@ -168,7 +168,9 @@ func TestRunReappliesEachErasureOfATenantThatStaysInTheOrderRecorded(t *testing.
 	f.rec.changed = 2
 	f.lists()
 	f.holds(t1)
-	f.entries(t1, erased("v1:a", "v2:a"), erased("v2:b"))
+	// An entry of another type between the two is not an erasure.
+	other := port.AuditEvent{ID: uuid.NewString(), EntryType: "company_records.privacy.contact_access", Metadata: json.RawMessage(`{"contact_hashes":["v1:c"]}`)}
+	f.entries(t1, erased("v1:a", "v2:a"), other, erased("v2:b"))
 
 	res, err := f.svc.Run(context.Background())
 

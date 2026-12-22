@@ -170,6 +170,7 @@ func TestARefusalOfTheServiceIdentityIsAConfigurationFaultCountedAndUnavailable(
 
 		code, _ := codeOf(t, err)
 		assert.Equal(t, "DOCUMENT_CHECK_UNAVAILABLE", code, statusCode)
+		assert.Len(t, s.seen, 1, "a %d is not retried", statusCode)
 	}
 }
 

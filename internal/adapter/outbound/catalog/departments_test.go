@@ -60,12 +60,22 @@ func TestResolve(t *testing.T) {
 	ids, err = d.Resolve(ctx, tenant)
 	require.NoError(t, err, "stale-if-error after a failed read")
 	assert.Equal(t, bd, ids.TenderBD)
+	known, err := d.Has(ctx, tenant, proc)
+	require.NoError(t, err)
+	assert.True(t, known, "the department check works from the stale set")
+	known, err = d.Has(ctx, tenant, uuid.New())
+	require.NoError(t, err)
+	assert.False(t, known)
 
 	now = now.Add(24 * time.Hour)
 	_, err = d.Resolve(ctx, tenant)
 	e, ok := errcode.As(err)
 	require.True(t, ok)
 	assert.Equal(t, errcode.DepartmentsUnavailable, e.Code, "past the stale window (LLD §7.3)")
+	_, err = d.Has(ctx, tenant, proc)
+	e, ok = errcode.As(err)
+	require.True(t, ok)
+	assert.Equal(t, errcode.DepartmentsUnavailable, e.Code)
 }
 
 func TestResolve_ACodeTheCatalogNoLongerKnows_IsCountedAndAdmitsNobody(t *testing.T) {
