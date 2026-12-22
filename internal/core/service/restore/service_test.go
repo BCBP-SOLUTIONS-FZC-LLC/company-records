@@ -117,7 +117,7 @@ func (f *fix) lists(ids ...uuid.UUID) {
 
 // entries makes Audit Log answer these entries for the tenant, oldest first.
 func (f *fix) entries(id uuid.UUID, es ...port.AuditEvent) *gomock.Call {
-	return f.audit.EXPECT().TenantEntries(gomock.Any(), id, point, bothTypes).Return(es, nil)
+	return f.audit.EXPECT().TenantEntries(gomock.Any(), id, point.Add(-time.Hour), bothTypes).Return(es, nil)
 }
 
 func erased(hashes ...string) port.AuditEvent {
@@ -155,6 +155,24 @@ func TestRunGoesOnPastADamagedRecordToTheLaterErasuresAndFailsTheTenant(t *testi
 			assert.ErrorIs(t, res.Failures[0].Err, tc.err)
 		})
 	}
+}
+
+func TestRunReadsErasuresFromAnHourBeforeThePointAndDeletionsFromThePoint(t *testing.T) {
+	f := newFix(t, 0)
+	f.lists()
+	f.holds(t1)
+	inFlight := erased("v1:a")
+	inFlight.OccurredAt = point.Add(-30 * time.Minute)
+	earlier := deleted()
+	earlier.OccurredAt = point.Add(-time.Nanosecond)
+	f.entries(t1, inFlight, earlier)
+
+	res, err := f.svc.Run(context.Background())
+
+	require.NoError(t, err)
+	assert.Empty(t, f.rec.deletions, "a deletion before the point is in the restored database already")
+	assert.Equal(t, []erasure{{t1, []string{"v1:a"}}}, f.rec.erasures)
+	assert.Equal(t, Result{Checked: 1, Erased: 1}, res)
 }
 
 func TestRunDeletesATenantTheRegisterListsAndWritesItsAuditEntry(t *testing.T) {
@@ -384,7 +402,7 @@ func TestRunEndsWhenItsContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	f.lists()
 	f.holds(t1, t2)
-	f.audit.EXPECT().TenantEntries(gomock.Any(), t1, point, bothTypes).DoAndReturn(
+	f.audit.EXPECT().TenantEntries(gomock.Any(), t1, point.Add(-time.Hour), bothTypes).DoAndReturn(
 		func(context.Context, uuid.UUID, time.Time, []string) ([]port.AuditEvent, error) {
 			cancel()
 			return nil, context.Canceled

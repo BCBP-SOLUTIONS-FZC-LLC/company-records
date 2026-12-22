@@ -83,6 +83,10 @@ func New(d Deps) *Service {
 	return &Service{d: d}
 }
 
+// erasureMargin reaches back to an erasure that was still changing records at the restore point: its entry is written
+// before them. Running one again changes nothing that was already erased (LLD §9.1 step 5).
+const erasureMargin = time.Hour
+
 // deleteAttempts is how many times a deletion that ran out of its budget is repeated (LLD §9.2 item 2).
 const deleteAttempts = 3
 
@@ -144,13 +148,15 @@ func (s *Service) tenant(ctx context.Context, id uuid.UUID, listed map[uuid.UUID
 }
 
 // repair deletes the tenant again when it left, and otherwise re-applies the erasures recorded after the restore
-// point, unless the tenant is closed.
+// point or shortly before it, unless the tenant is closed. A deletion counts only from the point.
 func (s *Service) repair(ctx context.Context, id uuid.UUID, inRegister bool, res *Result) error {
-	entries, err := s.d.Audit.TenantEntries(ctx, id, s.d.Point, []string{EntryContactErasure, EntryRecordsDeleted})
+	entries, err := s.d.Audit.TenantEntries(ctx, id, s.d.Point.Add(-erasureMargin), []string{EntryContactErasure, EntryRecordsDeleted})
 	if err != nil {
 		return err
 	}
-	auditHeld := slices.ContainsFunc(entries, func(e port.AuditEvent) bool { return e.EntryType == EntryRecordsDeleted })
+	auditHeld := slices.ContainsFunc(entries, func(e port.AuditEvent) bool {
+		return e.EntryType == EntryRecordsDeleted && !e.OccurredAt.Before(s.d.Point)
+	})
 	if inRegister || auditHeld {
 		if err := s.redelete(ctx, id, auditHeld); err != nil {
 			return err
