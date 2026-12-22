@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -411,11 +412,13 @@ func encodeCursor[P ~position](p P) string {
 
 func decodeCursor[P ~position](s string) (P, bool) {
 	raw, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(s) > maxCursor {
+	// The JSON decoder turns bytes that are not UTF-8 into the replacement character, so they are refused before it.
+	if err != nil || len(s) > maxCursor || !utf8.Valid(raw) {
 		return P{}, false
 	}
 	var cur cursor
-	if err := DecodeJSON(raw, &cur); err != nil || cur.ID == uuid.Nil {
+	// PostgreSQL holds no NUL in text, so a name key with one is no position a list gave.
+	if err := DecodeJSON(raw, &cur); err != nil || cur.ID == uuid.Nil || strings.ContainsRune(cur.NameKey, 0) {
 		return P{}, false
 	}
 	return P(position{NameKey: cur.NameKey, ID: cur.ID}), true

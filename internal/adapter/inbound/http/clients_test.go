@@ -18,6 +18,8 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/client"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/errcode"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/identity"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/trade"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/vendor"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/clients"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/write"
 )
@@ -531,6 +533,24 @@ func TestListAcceptsTheCursorOfTheLongestNameItCanEndAt(t *testing.T) {
 			assert.Equal(t, 200, got.status)
 			assert.Equal(t, &next, svc.query.After)
 		})
+	}
+}
+
+// The client, vendor and trade lists read their cursor through one function.
+func TestACursorNameKeyThatIsNotTextIsNoCursor(t *testing.T) {
+	encode := func(nameKey string) string {
+		return base64.RawURLEncoding.EncodeToString([]byte(`{"k":"` + nameKey + `","i":"` + clientRow.String() + `"}`))
+	}
+	decode := map[string]func(string) bool{
+		"client": func(s string) bool { _, ok := decodeCursor[client.Position](s); return ok },
+		"vendor": func(s string) bool { _, ok := decodeCursor[vendor.Position](s); return ok },
+		"trade":  func(s string) bool { _, ok := decodeCursor[trade.Position](s); return ok },
+	}
+	for list, accepts := range decode {
+		assert.False(t, accepts(encode(`a\u0000`)), "%s: a NUL", list)
+		assert.False(t, accepts(encode("a\xff")), "%s: not UTF-8", list)
+		assert.True(t, accepts(encode(`a\tb\nc`)), "%s: a tab and a line break, as a stored name can hold", list)
+		assert.True(t, accepts(encode("\ufffd")), "%s: the replacement character is text", list)
 	}
 }
 

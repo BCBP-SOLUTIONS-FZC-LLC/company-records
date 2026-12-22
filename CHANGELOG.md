@@ -24,6 +24,7 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 - A record whose stored contacts are damaged no longer stops an erasure, a restore replay or the contact re-hash: every other record is done, and the failure is answered at the end.
 - The restore repair reads contact erasures from an hour before the restore point, so one that was still changing records at the point is applied too.
 - The idempotency prune counts a delete once when its transaction is retried.
+- A list cursor whose name key holds a NUL or bytes that are not UTF-8 is `400 INVALID_CURSOR`; a NUL answered `500`.
 - A repeat that finds its key row deleted before it can read it inserts the row, where it went on as if it held one.
 
 ### Changed
