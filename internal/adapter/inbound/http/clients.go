@@ -56,8 +56,10 @@ const (
 	maxContactPhone  = 50
 	maxContactRole   = 100
 	maxAddressLength = 500
-	maxCursor        = 512
-	maxNamePrefix    = 200
+	// The longest cursor a list gives: a name key of 200 characters that JSON writes in six bytes each ('<', U+2028),
+	// with the 51 bytes around it, in unpadded base64.
+	maxCursor     = 1668
+	maxNamePrefix = 200
 )
 
 // clientBody is the Client schema. Contacts and addresses are left out for a caller who does not read them.

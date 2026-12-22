@@ -145,7 +145,7 @@ HTTP 200
 [Asserts]
 jsonpath "$.items" count == 0
 
-# A cursor that is not one, one that decodes to nothing and one over 512 characters.
+# A cursor that is not one and one that decodes to nothing.
 GET {{base_url}}/api/v1/clients?cursor=%21%21%21
 x-tenant-id: {{tenant}}
 x-user-id: {{admin_user}}

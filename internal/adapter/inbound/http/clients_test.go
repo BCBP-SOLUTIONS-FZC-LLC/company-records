@@ -509,11 +509,29 @@ func TestListReadsItsQueryAndPagesByCursor(t *testing.T) {
 	assert.NotContains(t, items[0], "contacts", "a list carries no contacts")
 	cursor, _ := got.body["next_cursor"].(string)
 	require.NotEmpty(t, cursor)
-	assert.LessOrEqual(t, len(cursor), 512)
+	assert.LessOrEqual(t, len(cursor), 1668)
 
 	clientCall(r, "GET", "/api/v1/clients?name_prefix=Ac&kind=consultant&include_archived=true&limit=7&cursor="+cursor, "")
 
 	assert.Equal(t, client.ListQuery{Prefix: "Ac", Kind: "consultant", IncludeArchived: true, Limit: 7, After: &next}, svc.query)
+}
+
+func TestListAcceptsTheCursorOfTheLongestNameItCanEndAt(t *testing.T) {
+	// JSON writes each of these in six bytes or less: the most a character of a name takes in a cursor.
+	for name, r := range map[string]string{"arabic": "م", "emoji": "\U0001F3D7", "escaped": "<", "line separator": "\u2028"} {
+		t.Run(name, func(t *testing.T) {
+			next := client.Position{NameKey: strings.Repeat(r, 200), ID: clientRow}
+			svc := &fakeClients{page: clients.Page{Items: []client.Client{clientRowOf()}, Next: &next}}
+			engine := clientEngine(svc)
+			cursor, _ := clientCall(engine, "GET", "/api/v1/clients", "").body["next_cursor"].(string)
+			require.NotEmpty(t, cursor)
+
+			got := clientCall(engine, "GET", "/api/v1/clients?cursor="+cursor, "")
+
+			assert.Equal(t, 200, got.status)
+			assert.Equal(t, &next, svc.query.After)
+		})
+	}
 }
 
 func TestListLastPageHasNoCursorAndAnEmptyPageIsAnEmptyList(t *testing.T) {
@@ -545,7 +563,7 @@ func TestListRefusals(t *testing.T) {
 		{"a cursor with no id", "cursor=" + cursor(`{"k":"a"}`), "INVALID_CURSOR", ""},
 		{"a cursor with an id that is no UUID", "cursor=" + cursor(`{"k":"a","i":"x"}`), "INVALID_CURSOR", ""},
 		{"a cursor of another shape", "cursor=" + cursor(`{"k":"a","i":"`+clientRow.String()+`","x":1}`), "INVALID_CURSOR", ""},
-		{"a cursor over 512 characters", "cursor=" + bodyOf(513, "a"), "INVALID_CURSOR", ""},
+		{"a cursor over 1668 characters", "cursor=" + bodyOf(1669, "a"), "INVALID_CURSOR", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -2266,7 +2266,7 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 512
+        maxLength: 1668
       description: Opaque cursor from next_cursor.
     LimitQuery:
       name: limit
