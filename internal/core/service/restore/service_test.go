@@ -180,6 +180,18 @@ func TestRunReappliesEachErasureOfATenantThatStaysInTheOrderRecorded(t *testing.
 	assert.Equal(t, Result{Checked: 1, Erased: 4}, res)
 }
 
+func TestRunReappliesTheHashesOnceForTheSeveralPartsOfOneRequest(t *testing.T) {
+	f := newFix(t, 0)
+	f.lists()
+	f.holds(t1)
+	f.entries(t1, erased("v1:a", "v2:a"), erased("v1:a", "v2:a"), erased("v2:b"), erased("v1:a", "v2:a"))
+
+	_, err := f.svc.Run(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, []erasure{{t1, []string{"v1:a", "v2:a"}}, {t1, []string{"v2:b"}}}, f.rec.erasures)
+}
+
 func TestRunLeavesAClosedTenantAloneWhetherOrNotItHasErasures(t *testing.T) {
 	f := newFix(t, 0)
 	f.closed[t1] = true

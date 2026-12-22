@@ -51,7 +51,7 @@ func newTradesFixtureOn(t *testing.T, pool *pgcommon.Pool) *tradesFixture {
 	runner := write.NewRunner(postgres.NewTransactor(pool, &securityEvents{}), pgidem.NewStore(pool, clock), clock)
 	f.svc = trades.New(trades.Deps{
 		Run: runner, Store: pgtrade.NewStore(pool), Epoch: faultyEpoch{pgstate.NewStore(pool), f.faults},
-		Audit: faultyAudit{audittrail.New(enq), f.faults}, Departments: f.depts, Clock: clock,
+		Audit: faultyAudit{audittrail.New(enq, 0), f.faults}, Departments: f.depts, Clock: clock,
 	})
 	return f
 }

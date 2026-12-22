@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,6 +55,10 @@ type Deps struct {
 	VendorPages port.VendorPager
 }
 
+// recordsPerPart is how many records one entry of a request lists. With the reference and the hashes of every key
+// version it stays well under the 8,192 bytes of metadata the audit library admits.
+const recordsPerPart = 50
+
 // replayPage is how many records one read of a replayed erasure lists.
 const replayPage = 100
 
@@ -98,9 +103,7 @@ func (s *Service) Erase(ctx context.Context, id identity.Identity, r Request) ([
 	if err != nil {
 		return nil, err
 	}
-	meta := s.metadata(r, refs)
-	meta["contact_hashes"] = hashes
-	if err := s.requested(ctx, id, ActionErasure, meta); err != nil {
+	if err := s.requested(ctx, id, ActionErasure, r, refs, map[string]any{"contact_hashes": hashes}); err != nil {
 		return nil, err
 	}
 	var erased []Ref
@@ -283,7 +286,7 @@ func (s *Service) Access(ctx context.Context, id identity.Identity, r Request) (
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requested(ctx, id, ActionAccess, s.metadata(r, refs)); err != nil {
+	if err := s.requested(ctx, id, ActionAccess, r, refs, nil); err != nil {
 		return nil, err
 	}
 	var out []Found
@@ -307,27 +310,37 @@ func admit(id identity.Identity) error {
 	return nil
 }
 
-// metadata is what both requests say on the audit trail. It holds no address.
-func (s *Service) metadata(r Request, refs []port.RecordRef) map[string]any {
+// requested writes the entry of a request in a transaction of its own. It lists the records over as many parts as the
+// audit library's metadata limit needs, each with what both requests say and the members of extra, so any one part
+// serves a restore replay. It holds no address.
+func (s *Service) requested(ctx context.Context, id identity.Identity, action string, r Request, refs []port.RecordRef, extra map[string]any) error {
+	at := s.now()
 	records := make([]map[string]string, len(refs))
 	for i, ref := range refs {
 		records[i] = map[string]string{"record_kind": ref.Kind, "record_id": ref.ID.String()}
 	}
-	return map[string]any{"basis": r.Basis, "reference": r.Reference, "records": records}
-}
-
-// requested writes the entry of a request in a transaction of its own.
-func (s *Service) requested(ctx context.Context, id identity.Identity, action string, meta map[string]any) error {
-	at := s.now()
+	parts := max(1, (len(records)+recordsPerPart-1)/recordsPerPart)
 	_, _, err := s.d.Run.Local(ctx, id.TenantID, nil, func(ctx context.Context) (idempotency.Result, error) {
 		epoch, err := s.d.Epoch.Current(ctx)
 		if err != nil {
 			return idempotency.Result{}, err
 		}
-		return idempotency.Result{}, s.d.Audit.Record(ctx, port.AuditEntry{
-			TenantID: id.TenantID, Action: action, ActorID: id.UserID, TargetKind: "tenant", TargetID: id.TenantID.String(),
-			KeyParts: []string{s.newID().String(), strconv.FormatInt(epoch, 10)}, OccurredAt: at, Metadata: meta,
-		})
+		requestID := s.newID().String()
+		for part := 1; part <= parts; part++ {
+			meta := map[string]any{
+				"basis": r.Basis, "reference": r.Reference, "request_id": requestID, "part": part, "parts": parts,
+				"records": records[(part-1)*recordsPerPart : min(part*recordsPerPart, len(records))],
+			}
+			maps.Copy(meta, extra)
+			err := s.d.Audit.Record(ctx, port.AuditEntry{
+				TenantID: id.TenantID, Action: action, ActorID: id.UserID, TargetKind: "tenant", TargetID: id.TenantID.String(),
+				KeyParts: []string{requestID, strconv.FormatInt(epoch, 10), strconv.Itoa(part)}, OccurredAt: at, Metadata: meta,
+			})
+			if err != nil {
+				return idempotency.Result{}, err
+			}
+		}
+		return idempotency.Result{}, nil
 	})
 	return err
 }

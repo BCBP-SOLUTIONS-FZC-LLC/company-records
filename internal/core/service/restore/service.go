@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -169,6 +170,8 @@ func (s *Service) repair(ctx context.Context, id uuid.UUID, inRegister bool, res
 		res.Skipped++
 		return nil
 	}
+	// The parts of one request each carry its hashes, so a set of hashes is applied once.
+	applied := map[string]bool{}
 	for _, e := range entries {
 		if e.EntryType != EntryContactErasure {
 			continue
@@ -179,6 +182,11 @@ func (s *Service) repair(ctx context.Context, id uuid.UUID, inRegister bool, res
 		if err := json.Unmarshal(e.Metadata, &recorded); err != nil {
 			return fmt.Errorf("read the erasure entry %s: %w", e.ID, err)
 		}
+		set := strings.Join(recorded.ContactHashes, " ")
+		if applied[set] {
+			continue
+		}
+		applied[set] = true
 		n, err := s.d.Eraser.Reapply(ctx, id, recorded.ContactHashes)
 		if err != nil {
 			return fmt.Errorf("re-apply the erasure of entry %s: %w", e.ID, err)

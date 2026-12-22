@@ -219,7 +219,7 @@ func newServiceFixture(t *testing.T, pool *pgcommon.Pool) *serviceFixture {
 	f.svc = clients.New(clients.Deps{
 		Run: runner, Store: pgclient.NewStore(pool), Epoch: faultyEpoch{pgstate.NewStore(pool), f.faults},
 		Contacts: faultyContacts{pgcontact.NewStore(), f.faults}, Outbox: faultyOutbox{postgres.NewOutbox(), f.faults},
-		Audit: faultyAudit{audittrail.New(enq), f.faults}, Crypto: f.crypto, Departments: f.depts, Clock: clock,
+		Audit: faultyAudit{audittrail.New(enq, 0), f.faults}, Crypto: f.crypto, Departments: f.depts, Clock: clock,
 	})
 	return f
 }

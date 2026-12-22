@@ -65,13 +65,13 @@ func newPrivacyFixture(t *testing.T) *privacyFixture {
 	f := &privacyFixture{serviceFixture: base, keys: &hookedCrypto{testCrypto: &testCrypto{}}}
 	f.vendors = vendors.New(vendors.Deps{
 		Run: runner, Store: pgvendor.NewStore(pool), Trades: pgtrade.NewStore(pool), Contacts: pgcontact.NewStore(),
-		Epoch: pgstate.NewStore(pool), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: base.crypto,
+		Epoch: pgstate.NewStore(pool), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq, 0), Crypto: base.crypto,
 		Documents: &testDocuments{}, Departments: base.depts, Clock: clock,
 	})
 	f.privacy = privacy.New(privacy.Deps{
 		Run: runner, Finder: pgcontact.NewFinder(pool), Clients: pgclient.NewStore(pool), Vendors: pgvendor.NewStore(pool),
 		Contacts: faultyContacts{pgcontact.NewStore(), base.faults}, Epoch: faultyEpoch{pgstate.NewStore(pool), base.faults},
-		Outbox: faultyOutbox{postgres.NewOutbox(), base.faults}, Audit: faultyAudit{audittrail.New(enq), base.faults},
+		Outbox: faultyOutbox{postgres.NewOutbox(), base.faults}, Audit: faultyAudit{audittrail.New(enq, 0), base.faults},
 		Crypto: f.keys, Clock: clock, ClientPages: pgclient.NewStore(pool), VendorPages: pgvendor.NewStore(pool),
 	})
 	return f

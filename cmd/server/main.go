@@ -154,35 +154,36 @@ func assemble(ctx context.Context, cfg *config.Config, log port.Logger, m port.M
 	transactor := postgres.NewTransactor(p.app, m)
 	runner := write.NewRunner(transactor, pgidem.NewStore(p.app, clock), clock).WithMetrics(m)
 	departments := catalog.NewDepartments(catalogPeer, cfg.Peers["CATALOG"].Timeout).WithMetrics(m)
+	trail := audittrail.New(enq, cfg.Audit.MaxMetadataBytes)
 	clientService := clients.New(clients.Deps{
 		Run: runner, Store: pgclient.NewStore(p.app), Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(p.app),
-		Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys,
+		Outbox: postgres.NewOutbox(), Audit: trail, Crypto: keys,
 		Departments: departments, Clock: clock,
 	})
 	tradeService := trades.New(trades.Deps{
-		Run: runner, Store: pgtrade.NewStore(p.app), Epoch: pgstate.NewStore(p.app), Audit: audittrail.New(enq),
+		Run: runner, Store: pgtrade.NewStore(p.app), Epoch: pgstate.NewStore(p.app), Audit: trail,
 		Departments: departments, Clock: clock,
 	})
 	documents := tender.NewDocuments(peer.New("tender-service", cfg.Peers["TENDER"].BaseURL, nil, withM), cfg.Peers["TENDER"].Timeout).WithMetrics(m)
 	vendorService := vendors.New(vendors.Deps{
 		Run: runner, Store: pgvendor.NewStore(p.app), Trades: pgtrade.NewStore(p.app), Contacts: pgcontact.NewStore(),
-		Epoch: pgstate.NewStore(p.app), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys,
+		Epoch: pgstate.NewStore(p.app), Outbox: postgres.NewOutbox(), Audit: trail, Crypto: keys,
 		Documents: documents, Departments: departments, Clock: clock,
 	})
 	libraryService := library.New(library.Deps{
 		Run: runner, Store: pglibrary.NewStore(p.app), Clients: pgclient.NewStore(p.app), Epoch: pgstate.NewStore(p.app),
-		Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: keys, Documents: documents,
+		Outbox: postgres.NewOutbox(), Audit: trail, Crypto: keys, Documents: documents,
 		Departments: departments, Clock: clock,
 	})
 	privacyService := privacy.New(privacy.Deps{
 		Run: runner, Finder: pgcontact.NewFinder(p.app), Clients: pgclient.NewStore(p.app), Vendors: pgvendor.NewStore(p.app),
-		Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(p.app), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq),
+		Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(p.app), Outbox: postgres.NewOutbox(), Audit: trail,
 		Crypto: keys, Clock: clock, ClientPages: pgclient.NewStore(p.app), VendorPages: pgvendor.NewStore(p.app),
 	})
 	recordsService := records.New(records.Deps{
 		Finder: pgcontact.NewFinder(p.app), Crypto: keys, Clients: pgclient.NewStore(p.app), ClientPages: pgclient.NewStore(p.app),
 		VendorPages: pgvendor.NewStore(p.app), LibraryPages: pglibrary.NewStore(p.app), Snapshot: transactor, Epoch: pgstate.NewStore(p.app),
-		Run: transactor, Deletion: pgtenant.NewStore(deletionLockWait), Audit: audittrail.New(enq), Clock: clock,
+		Run: transactor, Deletion: pgtenant.NewStore(deletionLockWait), Audit: trail, Clock: clock,
 	})
 	router, err := httpadapter.NewRouter(httpadapter.Config{
 		Gin:             boot.GinConfig(cfg, log),

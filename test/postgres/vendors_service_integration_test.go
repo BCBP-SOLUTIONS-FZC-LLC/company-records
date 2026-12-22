@@ -94,10 +94,10 @@ func newVendorsFixture(t *testing.T) *vendorsFixture {
 	f.svc = vendors.New(vendors.Deps{
 		Run: runner, Store: pgvendor.NewStore(p), Trades: pgtrade.NewStore(p), Contacts: faultyContacts{pgcontact.NewStore(), f.faults},
 		Epoch: faultyEpoch{pgstate.NewStore(p), f.faults}, Outbox: faultyOutbox{postgres.NewOutbox(), f.faults},
-		Audit: faultyAudit{audittrail.New(enq), f.faults}, Crypto: f.crypto, Documents: f.docs, Departments: f.depts, Clock: clock,
+		Audit: faultyAudit{audittrail.New(enq, 0), f.faults}, Crypto: f.crypto, Documents: f.docs, Departments: f.depts, Clock: clock,
 	})
 	f.trades = trades.New(trades.Deps{
-		Run: runner, Store: pgtrade.NewStore(p), Epoch: pgstate.NewStore(p), Audit: audittrail.New(enq), Departments: f.depts, Clock: clock,
+		Run: runner, Store: pgtrade.NewStore(p), Epoch: pgstate.NewStore(p), Audit: audittrail.New(enq, 0), Departments: f.depts, Clock: clock,
 	})
 	return f
 }

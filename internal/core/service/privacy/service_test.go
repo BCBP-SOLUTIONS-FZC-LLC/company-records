@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -400,7 +401,8 @@ func TestEraseOfAnAddressNoRecordHoldsStillWritesTheRequestEntryAndCallsNoKeySer
 	assert.Empty(t, got)
 	assert.Equal(t, []string{"begin", "audit:privacy.contact_erasure", "end"}, f.order)
 	require.Len(t, f.entries, 1)
-	assert.JSONEq(t, `{"basis":"data_subject_request","reference":"DSR-2030-1","records":[],"contact_hashes":[]}`, asJSON(t, f.entries[0].Metadata))
+	assert.JSONEq(t, `{"basis":"data_subject_request","reference":"DSR-2030-1","records":[],"contact_hashes":[],
+		"request_id":"00000000-0000-7000-8000-0000000000c1","part":1,"parts":1}`, asJSON(t, f.entries[0].Metadata))
 }
 
 func TestEraseWritesOneRequestEntryWithTheBasisTheReferenceTheRecordsAndTheHashesAndNoAddress(t *testing.T) {
@@ -417,12 +419,60 @@ func TestEraseWritesOneRequestEntryWithTheBasisTheReferenceTheRecordsAndTheHashe
 	e := f.entries[0]
 	assert.Equal(t, port.AuditEntry{
 		TenantID: tenant, Action: "privacy.contact_erasure", ActorID: actor, TargetKind: "tenant", TargetID: tenant.String(),
-		KeyParts: []string{reqID.String(), "7"}, OccurredAt: stamp, Metadata: e.Metadata,
+		KeyParts: []string{reqID.String(), "7", "1"}, OccurredAt: stamp, Metadata: e.Metadata,
 	}, e)
 	assert.JSONEq(t, fmt.Sprintf(`{"basis":"data_subject_request","reference":"DSR-2030-1",
 		"records":[{"record_kind":"client","record_id":%q},{"record_kind":"vendor","record_id":%q}],
-		"contact_hashes":[%q,%q]}`, rowID, rowID, hashesOfAnn[0], hashesOfAnn[1]), asJSON(t, e.Metadata))
+		"contact_hashes":[%q,%q],"request_id":%q,"part":1,"parts":1}`, rowID, rowID, hashesOfAnn[0], hashesOfAnn[1], reqID), asJSON(t, e.Metadata))
 	assert.NotContains(t, strings.ToLower(asJSON(t, e)), annAddress)
+}
+
+func TestARequestEntryOfManyRecordsIsSplitIntoPartsThatEachStayUnderTheMetadataLimit(t *testing.T) {
+	f := newFix(t)
+	f.versions(1, 2, 3)
+	refs := make([]port.RecordRef, 120)
+	for i := range refs {
+		refs[i] = port.RecordRef{Kind: port.KindVendor, ID: uuid.UUID{1, byte(i)}}
+	}
+	hashes := []string{hashOf(1, annAddress), hashOf(2, annAddress), hashOf(3, annAddress)}
+	f.found(hashes, refs...)
+	f.vendors.EXPECT().Get(gomock.Any(), tenant, gomock.Any()).DoAndReturn(func(context.Context, uuid.UUID, uuid.UUID) (vendor.Vendor, error) {
+		f.mark("read")
+		return vendor.Vendor{}, nil
+	}).Times(len(refs))
+	long := asked
+	long.Reference = strings.Repeat("<", 100)
+
+	_, err := f.svc.Erase(context.Background(), tenantAdmin, long)
+
+	require.NoError(t, err)
+	require.Len(t, f.entries, 3)
+	assert.Equal(t, []string{"hash", "hash", "hash", "begin", "audit:privacy.contact_erasure", "audit:privacy.contact_erasure",
+		"audit:privacy.contact_erasure", "end", "read"}, f.order[:9], "every part is written, in one transaction, before a record is read")
+	var listed []string
+	for i, e := range f.entries {
+		assert.Equal(t, []string{reqID.String(), "7", strconv.Itoa(i + 1)}, e.KeyParts)
+		var got struct {
+			Records []struct {
+				ID string `json:"record_id"`
+			} `json:"records"`
+			Hashes []string `json:"contact_hashes"`
+			Part   int      `json:"part"`
+			Parts  int      `json:"parts"`
+		}
+		raw := asJSON(t, e.Metadata)
+		require.NoError(t, json.Unmarshal([]byte(raw), &got))
+		assert.Less(t, len(raw), 8192, "the audit library's limit")
+		assert.Equal(t, hashes, got.Hashes, "every part carries the hashes a restore replay needs")
+		assert.Equal(t, []int{i + 1, 3}, []int{got.Part, got.Parts})
+		for _, r := range got.Records {
+			listed = append(listed, r.ID)
+		}
+	}
+	require.Len(t, listed, len(refs))
+	for i, ref := range refs {
+		assert.Equal(t, ref.ID.String(), listed[i])
+	}
 }
 
 func TestEraseLeavesARecordAloneWhoseObjectHoldsNoContactOfTheAddress(t *testing.T) {
@@ -954,7 +1004,8 @@ func TestAccessGivesTheContactOfEachMatchingRecordWithItsNameAfterTheRequestEntr
 	require.Len(t, f.entries, 1)
 	assert.Equal(t, "privacy.contact_access", f.entries[0].Action)
 	assert.JSONEq(t, fmt.Sprintf(`{"basis":"data_subject_request","reference":"DSR-2030-1",
-		"records":[{"record_kind":"client","record_id":%q},{"record_kind":"vendor","record_id":%q}]}`, rowID, rowID), asJSON(t, f.entries[0].Metadata))
+		"records":[{"record_kind":"client","record_id":%q},{"record_kind":"vendor","record_id":%q}],
+		"request_id":%q,"part":1,"parts":1}`, rowID, rowID, reqID), asJSON(t, f.entries[0].Metadata))
 	assert.NotContains(t, strings.ToLower(asJSON(t, f.entries[0])), annAddress)
 }
 

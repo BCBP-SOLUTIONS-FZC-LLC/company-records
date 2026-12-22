@@ -34,7 +34,7 @@ func newRecordsService(t *testing.T, pool *pgcommon.Pool) *records.Service {
 		ClientPages: pgclient.NewStore(pool), VendorPages: pgvendor.NewStore(pool), LibraryPages: pglibrary.NewStore(pool),
 		Snapshot: postgres.NewTransactor(pool, port.NopMetrics{}), Epoch: pgstate.NewStore(pool),
 		Run: postgres.NewTransactor(pool, port.NopMetrics{}), Deletion: pgtenant.NewStore(30 * time.Second),
-		Audit: audittrail.New(enq), Clock: fixedClock{at: libraryServiceNow},
+		Audit: audittrail.New(enq, 0), Clock: fixedClock{at: libraryServiceNow},
 	})
 }
 
@@ -45,7 +45,7 @@ func TestADeletionWhoseAuditEntryFailsRollsTheClosureBackAndDeletesNoRow(t *test
 	f := &faults{audit: errors.New("audit write failed")}
 	svc := records.New(records.Deps{
 		Run: postgres.NewTransactor(pool, port.NopMetrics{}), Deletion: pgtenant.NewStore(30 * time.Second),
-		Audit: faultyAudit{audittrail.New(enq), f}, Clock: fixedClock{at: libraryServiceNow},
+		Audit: faultyAudit{audittrail.New(enq, 0), f}, Clock: fixedClock{at: libraryServiceNow},
 	})
 	mine := seed(t, newID())
 

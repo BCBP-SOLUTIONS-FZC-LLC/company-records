@@ -97,7 +97,7 @@ func restoreRepair(ctx context.Context, cfg *config.Config, log port.Logger, m p
 	clock := systemClock{}
 	transactor := postgres.NewTransactor(pool, m)
 	runner := write.NewRunner(transactor, pgidem.NewStore(pool, clock), clock).WithMetrics(m)
-	trail := audittrail.New(enq)
+	trail := audittrail.New(enq, cfg.Audit.MaxMetadataBytes)
 	privacyService := privacy.New(privacy.Deps{
 		Run: runner, Finder: pgcontact.NewFinder(pool), Clients: pgclient.NewStore(pool), Vendors: pgvendor.NewStore(pool),
 		Contacts: pgcontact.NewStore(), Epoch: pgstate.NewStore(pool), Outbox: postgres.NewOutbox(), Audit: trail,
