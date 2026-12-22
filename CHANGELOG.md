@@ -16,6 +16,7 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 - A peer answer that times out or breaks off while it is read counts as the peer being unavailable, so the call is retried and answers `503`; it answered `500` with no retry.
 - A list accepts every `next_cursor` it gives. A cursor at a long name, about 167 Arabic letters, was refused as `INVALID_CURSOR`; the limit is now 1668 characters, what a 200-character name can give.
 - Every attempt at a peer call is recorded on `platform_dependency_request_seconds`, so `CompanyRecordsDocumentCheckDegraded` can fire. The outcome is `error` when the peer did not serve: no answer, one that broke off, or a `5xx`.
+- `CompanyRecordsPodRestarting` selects the containers the chart renders, `api` and `jobs`, in the service's pods; it selected a container that does not exist and could never fire.
 
 ### Changed
 
