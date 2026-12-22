@@ -45,6 +45,39 @@ func TestTheDependencyHistogramIsTheOnePlatformEventsRegistered(t *testing.T) {
 	assert.Equal(t, 1, series)
 }
 
+func TestTheCountersOfFixedNamesStartAtZero(t *testing.T) {
+	reg := prometheus.NewRegistry()
+
+	// increase() over a series that first appears at 1 is 0, so without these the first event would never alert.
+	_, err := New(reg)
+	require.NoError(t, err)
+
+	families, err := reg.Gather()
+	require.NoError(t, err)
+	got := map[string]float64{}
+	for _, f := range families {
+		for _, s := range f.GetMetric() {
+			name := f.GetName()
+			for _, l := range s.GetLabel() {
+				if l.GetName() == "event" {
+					name += " " + l.GetValue()
+				}
+			}
+			got[name] = s.GetCounter().GetValue()
+		}
+	}
+	for _, want := range []string{
+		"tender_management_company_records_security_events_total tenancy_violation",
+		"tender_management_company_records_security_events_total caller_not_admitted",
+		"tender_management_company_records_security_events_total fresh_auth_refused",
+		"tender_management_company_records_erasure_key_missing_total",
+	} {
+		v, ok := got[want]
+		assert.True(t, ok, want)
+		assert.Zero(t, v, want)
+	}
+}
+
 func TestMetricsAreRegisteredAndRecorded(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	m, err := New(reg)

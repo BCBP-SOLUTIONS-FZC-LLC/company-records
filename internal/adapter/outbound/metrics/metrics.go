@@ -45,6 +45,12 @@ func New(reg gincommon.Registerer) (*Metrics, error) {
 	var err error
 	m.securityEvents, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_security_events_total", "Security events by name.", "event"))
 	add(err)
+	// increase() over a series that first appears at 1 is 0, so the events of fixed names exist from the start.
+	if err == nil {
+		for _, event := range []string{"tenancy_violation", "caller_not_admitted", "fresh_auth_refused"} {
+			m.securityEvents.WithLabelValues(event)
+		}
+	}
 	m.peerUnmapped, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_peer_unmapped_errors_total", "Peer answers that no mapping covers.", "dependency", "code"))
 	add(err)
 	m.erasureKeyMissing, err = reuse(gincommon.NewCounter(reg, "tender_management_company_records_erasure_key_missing_total", "Decryptions that found the tenant's key absent."))
