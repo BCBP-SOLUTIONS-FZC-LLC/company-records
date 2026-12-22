@@ -649,6 +649,35 @@ func TestEraseReportsARecordThatCannotBeReadOpenedOrSealed(t *testing.T) {
 	}
 }
 
+func TestAKeyServiceFailureOnALaterRecordKeepsTheEarlierOneErasedAndLeavesTheRestUnread(t *testing.T) {
+	f := newFix(t)
+	second, third := uuid.MustParse("00000000-0000-7000-8000-0000000000b2"), uuid.MustParse("00000000-0000-7000-8000-0000000000b3")
+	f.versions(2, 3)
+	f.found(hashesOfAnn, port.RecordRef{Kind: port.KindClient, ID: rowID}, port.RecordRef{Kind: port.KindVendor, ID: second},
+		port.RecordRef{Kind: port.KindClient, ID: third})
+	lock, update, _ := f.erasable(port.KindClient)
+	lock(nil)
+	update(nil)
+	f.replaced(port.KindClient, rowID, []string{hashOf(3, "bob@acme.example")})
+	// The second record cannot be opened: the key service fails from its read on. No read of the third is expected.
+	f.vendors.EXPECT().Get(gomock.Any(), tenant, second).DoAndReturn(func(context.Context, uuid.UUID, uuid.UUID) (vendor.Vendor, error) {
+		f.crypto.decryptErr = errcode.New(errcode.EncryptionUnavailable, "")
+		row := vendorRow(ann, bob)
+		row.ID = second
+		return row, nil
+	})
+
+	got, err := f.svc.Erase(context.Background(), tenantAdmin, asked)
+
+	assert.Equal(t, "ENCRYPTION_UNAVAILABLE", codeOf(t, err))
+	assert.Empty(t, got)
+	require.Len(t, f.events, 1, "the first record's event is not taken back")
+	assert.Equal(t, rowID.String(), f.events[0].Subject)
+	require.Len(t, f.entries, 2)
+	assert.Equal(t, ActionErasure, f.entries[0].Action)
+	assert.Equal(t, "client.contact_erased", f.entries[1].Action)
+}
+
 func TestEraseReadsAVendorAgainWhenItChangedAfterItWasRead(t *testing.T) {
 	f := newFix(t)
 	f.versions(2, 3)

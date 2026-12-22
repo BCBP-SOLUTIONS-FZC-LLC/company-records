@@ -277,6 +277,44 @@ func TestARecordWriteThatFailsLeavesTheRecordAsItWasAndTheRequestEntryOnTheTrail
 	assert.Equal(t, before.audits+1, after.audits, "the request entry stays, the record's own is rolled back")
 }
 
+func TestAFailedRecordWriteKeepsThatRecordAndLeavesTheOnesAlreadyErasedAndTheRequestEntry(t *testing.T) {
+	cases := map[string]func(f *faults, err error){
+		"the lookup write": func(f *faults, err error) { f.contacts = err },
+		"the event":        func(f *faults, err error) { f.outbox = err },
+		"the record entry": func(f *faults, err error) { f.audit = err },
+	}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newPrivacyFixture(t)
+			first := f.create(t, "Acme", annBob).Client.ID
+			second := f.vendor(t, f.tenant, "Beta", `[{"name":"Ann","email":"ann@acme.example"}]`)
+			_, _, sealedBefore, _ := vendorRowOf(t, second)
+			before := tallyOf(t, f.tenant)
+			boom := errors.New("boom")
+			set(f.faults, boom)
+			f.faults.only = second.String()
+
+			got, err := f.privacy.Erase(f.ctx(f.tenant), f.owner(f.tenant), f.request("ann@acme.example"))
+
+			require.ErrorIs(t, err, boom)
+			assert.Empty(t, got)
+			_, firstVersion, _ := rowOf(t, first)
+			assert.EqualValues(t, 2, firstVersion, "the record erased before the failure stays erased")
+			assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, first))
+			_, version, sealedAfter, _ := vendorRowOf(t, second)
+			assert.EqualValues(t, 1, version)
+			assert.Equal(t, sealedBefore, sealedAfter)
+			assert.Equal(t, []string{shaOf(1, "ann@acme.example")}, hashesOf(t, f.tenant, second))
+			after := tallyOf(t, f.tenant)
+			assert.Equal(t, before.events+1, after.events, "only the first record's event")
+			assert.Equal(t, before.audits+2, after.audits, "the request entry and the first record's entry")
+			assert.Len(t, entriesOf(t, f.tenant, "privacy.contact_erasure"), 1)
+			assert.Len(t, entriesOf(t, f.tenant, "client.contact_erased"), 1)
+			assert.Empty(t, entriesOf(t, f.tenant, "vendor.contact_erased"))
+		})
+	}
+}
+
 func TestARecordThatChangesBetweenItsReadAndItsLockIsReadAgainAndErased(t *testing.T) {
 	f := newPrivacyFixture(t)
 	id := f.create(t, "Acme", annBob).Client.ID
