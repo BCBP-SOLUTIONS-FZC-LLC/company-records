@@ -3,6 +3,7 @@
 package postgres_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -35,6 +36,31 @@ func newRecordsService(t *testing.T, pool *pgcommon.Pool) *records.Service {
 		Run: postgres.NewTransactor(pool, port.NopMetrics{}), Deletion: pgtenant.NewStore(30 * time.Second),
 		Audit: audittrail.New(enq), Clock: fixedClock{at: libraryServiceNow},
 	})
+}
+
+func TestADeletionWhoseAuditEntryFailsRollsTheClosureBackAndDeletesNoRow(t *testing.T) {
+	pool := appPool(t)
+	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
+	require.NoError(t, err)
+	f := &faults{audit: errors.New("audit write failed")}
+	svc := records.New(records.Deps{
+		Run: postgres.NewTransactor(pool, port.NopMetrics{}), Deletion: pgtenant.NewStore(30 * time.Second),
+		Audit: faultyAudit{audittrail.New(enq), f}, Clock: fixedClock{at: libraryServiceNow},
+	})
+	mine := seed(t, newID())
+
+	err = svc.Delete(t.Context(), mine.tenant)
+
+	require.ErrorIs(t, err, f.audit)
+	assert.Zero(t, adminCount(t, `SELECT count(*) FROM tenant_closure WHERE tenant_id = $1`, mine.tenant))
+	for _, table := range []string{"client", "vendor", "library_item", "library_item_version", "contact_lookup"} {
+		assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM `+table+` WHERE tenant_id = $1`, mine.tenant), table)
+	}
+
+	f.audit = nil
+	require.NoError(t, svc.Delete(t.Context(), mine.tenant), "the repeat closes the tenant as new")
+	assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM pending_audit_entries WHERE tenant_id = $1 AND entry::text LIKE '%tenant.records_deleted%'`, mine.tenant))
+	assert.Zero(t, adminCount(t, `SELECT count(*) FROM client WHERE tenant_id = $1`, mine.tenant))
 }
 
 func TestARecordsReadOfOneTenantReturnsItsRecordsAndNoneOfAnother(t *testing.T) {

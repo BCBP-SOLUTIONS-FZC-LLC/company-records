@@ -377,15 +377,37 @@ func TestListTrimsToItsLimitAndNamesTheNextPageWithoutDecrypting(t *testing.T) {
 }
 
 func TestListOfALastPageHasNoNext(t *testing.T) {
-	f := newFix(t)
-	q := library.ListQuery{Limit: 2}
-	f.store.EXPECT().List(gomock.Any(), tenant, q).Return([]library.Entry{entry()}, nil)
+	cases := map[string][]library.Entry{
+		"a short page":                     {entry()},
+		"a page that exactly fills itself": {entry(), entry()},
+	}
+	for name, rows := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t)
+			q := library.ListQuery{Limit: 2}
+			f.store.EXPECT().List(gomock.Any(), tenant, q).Return(rows, nil)
 
-	page, err := f.svc.List(context.Background(), reviewerA, q)
+			page, err := f.svc.List(context.Background(), reviewerA, q)
+
+			require.NoError(t, err)
+			assert.Len(t, page.Items, len(rows))
+			assert.Nil(t, page.Next)
+		})
+	}
+}
+
+func TestGetOfARetiredItemReturnsItAsRetired(t *testing.T) {
+	f := newFix(t)
+	e := entry(retiredEntry)
+	f.read(e)
+
+	res, err := f.svc.Get(context.Background(), reviewerA, itemID)
 
 	require.NoError(t, err)
-	assert.Len(t, page.Items, 1)
-	assert.Nil(t, page.Next)
+	assert.True(t, res.Entry.Item.Retired)
+	assert.True(t, res.Entry.Version.Retired)
+	assert.Equal(t, prevID, res.Entry.Version.ID)
+	assert.Equal(t, oldHeld, res.Protected)
 }
 
 func TestReadsPassAStoreError(t *testing.T) {
@@ -1136,6 +1158,24 @@ func TestNewVersionRechecksTheItemUnderItsLock(t *testing.T) {
 	}
 }
 
+func TestNewVersionNamingOnlyDocumentsAlreadyHeldAsksNoDocumentCheck(t *testing.T) {
+	f := newFix(t)
+	f.next(versionID)
+	e := entry()
+	var got library.Version
+	f.leased(idempotency.Result{Status: 201, ID: versionID})
+	f.read(e)
+	f.locked(e.Item)
+	f.versionInserted(&got)
+	f.recorded()
+
+	_, err := f.svc.NewVersion(context.Background(), approverA, key, itemID, 3, content(func(c *library.Content) { c.DocumentIDs = []uuid.UUID{docA, docA} }))
+
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{docA}, got.DocumentIDs)
+	assert.NotContains(t, f.order, "check-documents")
+}
+
 func TestNewVersionPassesAnInsertFailure(t *testing.T) {
 	f := newFix(t)
 	f.next(versionID)
@@ -1201,7 +1241,7 @@ func TestRetireCopiesTheCurrentVersionForwardWithTheFlagSet(t *testing.T) {
 func TestRestoreReturnsARetiredItem(t *testing.T) {
 	f := newFix(t)
 	f.next(versionID)
-	e := entry(retiredEntry)
+	e := entry(retiredEntry, func(e *library.Entry) { e.Version.ReviewBy = text("2030-06-30") })
 	var got library.Version
 	f.leased(idempotency.Result{Status: 201, ID: versionID})
 	f.read(e)
@@ -1212,11 +1252,25 @@ func TestRestoreReturnsARetiredItem(t *testing.T) {
 	res, err := f.svc.Restore(context.Background(), tenantAdmin, key, itemID, 3)
 
 	require.NoError(t, err)
-	assert.False(t, got.Retired)
-	assert.Equal(t, 4, got.No)
+	assert.Equal(t, library.Version{
+		ID: versionID, TenantID: tenant, ItemID: itemID, No: 4, Title: "Old title", ValidUntil: text("2030-12-31"),
+		ReviewBy: text("2030-06-30"), DocumentIDs: []uuid.UUID{docA}, RecordedBy: actor, CreatedAt: stamp, Ciphertext: sealed(versionID, oldHeld),
+	}, got)
+	assert.Equal(t, oldHeld, res.Protected)
 	assert.False(t, res.Entry.Item.Retired)
 	assert.Equal(t, library.ActionReturned, f.entries[0].Action)
 	assert.Equal(t, []string{library.FieldRetired}, f.entries[0].Metadata["fields"])
+	assert.Equal(t, []string{itemID.String(), "7", "4"}, f.entries[0].KeyParts)
+	require.Len(t, f.events, 1)
+	assert.Equal(t, port.Event{
+		Type: library.EventVersioned, TenantID: tenant, Subject: itemID.String(), Payload: library.Payload(res.Entry.Item, got, 7),
+	}, f.events[0])
+	payload, ok := f.events[0].Payload.(library.VersionedPayload)
+	require.True(t, ok)
+	assert.Equal(t, versionID, payload.VersionID)
+	assert.Equal(t, int64(7), payload.RestoreEpoch)
+	assert.False(t, payload.Retired)
+	f.valid()
 }
 
 func TestRetireOfAVersionWithNoProtectedObjectCallsNoKeyService(t *testing.T) {
@@ -1646,13 +1700,14 @@ func TestPromoteRefusesWhatItCannotStore(t *testing.T) {
 }
 
 func TestPromotePassesStoreFailures(t *testing.T) {
+	down := errcode.New(errcode.ServiceUnavailable, "")
 	cases := map[string]func(f *fix){
 		"an insert failure": func(f *fix) {
-			f.store.EXPECT().Insert(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, errBoom)
+			f.store.EXPECT().Insert(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, down)
 		},
 		"a failure to read the item a source already has": func(f *fix) {
 			f.store.EXPECT().Insert(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
-			f.store.EXPECT().BySource(gomock.Any(), tenant, sourceVer).Return(library.Entry{}, errBoom)
+			f.store.EXPECT().BySource(gomock.Any(), tenant, sourceVer).Return(library.Entry{}, down)
 		},
 	}
 	for name, setup := range cases {
@@ -1661,9 +1716,23 @@ func TestPromotePassesStoreFailures(t *testing.T) {
 			f.keys.EXPECT().Find(gomock.Any(), tenant, key.Value).Return(nil, nil)
 			setup(f)
 
+			// The failed call expects no InsertCompleted, so it stores no key.
 			_, err := f.svc.Promote(context.Background(), tenant, key, promotion())
 
-			assert.ErrorIs(t, err, errBoom)
+			require.ErrorIs(t, err, down)
+			assert.Equal(t, "SERVICE_UNAVAILABLE", codeOf(t, err))
+			f.noWrites()
+
+			f.next(itemID, versionID)
+			var item library.Item
+			var first library.Version
+			f.localKey(idempotency.Result{Status: 201, ID: versionID})
+			f.itemInserted(&item, &first)
+			f.recorded()
+			got, err := f.svc.Promote(context.Background(), tenant, key, promotion())
+			require.NoError(t, err)
+			assert.False(t, got.Replayed, "the repeat runs from the start")
+			assert.True(t, got.Created)
 		})
 	}
 }
