@@ -18,6 +18,13 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port/mocks"
 )
 
+// timedMetrics is a mock that takes the timing of every call; the test states the counts it expects.
+func timedMetrics(t *testing.T) *mocks.MockMetrics {
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	return m
+}
+
 func TestResolve(t *testing.T) {
 	bd, proc, con := uuid.New(), uuid.New(), uuid.New()
 	var calls atomic.Int32
@@ -84,7 +91,7 @@ func TestResolve_ACodeTheCatalogNoLongerKnows_IsCountedAndAdmitsNobody(t *testin
 		_, _ = w.Write([]byte(`{"departments":[{"id":"` + bd.String() + `","code":"TENDER_BD"}]}`))
 	}))
 	defer srv.Close()
-	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m := timedMetrics(t)
 	m.EXPECT().CatalogCodeMissing("PROCUREMENT")
 	m.EXPECT().CatalogCodeMissing("CONTRACTS")
 	d := NewDepartments(peer.New("catalog", srv.URL, nil), time.Second).WithMetrics(m)
@@ -99,7 +106,7 @@ func TestResolve_ACodeTheCatalogNoLongerKnows_IsCountedAndAdmitsNobody(t *testin
 func TestResolveCountsARefusalThatIsNotMapped(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
 	defer srv.Close()
-	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m := timedMetrics(t)
 	m.EXPECT().PeerUnmapped("catalog", "403")
 	d := NewDepartments(peer.New("catalog", srv.URL, nil, peer.WithMetrics(m)), time.Second)
 

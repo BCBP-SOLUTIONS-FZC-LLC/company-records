@@ -114,15 +114,17 @@ const (
 )
 
 type Call struct {
-	Method   string
-	Path     string
-	Tenant   uuid.UUID
-	Caller   Caller
-	Body     any
-	Timeout  time.Duration
-	Retries  int
-	Header   http.Header
-	Response any
+	Method  string
+	Path    string
+	Tenant  uuid.UUID
+	Caller  Caller
+	Body    any
+	Timeout time.Duration
+	Retries int
+	// Operation names the call in the dependency metric.
+	Operation string
+	Header    http.Header
+	Response  any
 	// KeepErrorBody keeps the body of a refusal in StatusError.Body, for a classifier that reads the engine's own
 	// error text, as the transit engine's has no error code.
 	KeepErrorBody bool
@@ -143,19 +145,22 @@ type Client struct {
 	metrics Metrics
 }
 
-// Metrics counts the answers that no mapping covers. port.Metrics is one.
+// Metrics counts the answers that no mapping covers and times every attempt. port.Metrics is one.
 type Metrics interface {
 	PeerUnmapped(dependency, code string)
+	DependencyRequest(dependency, operation, outcome string, d time.Duration)
 }
 
 type nopMetrics struct{}
 
 func (nopMetrics) PeerUnmapped(string, string) {}
 
+func (nopMetrics) DependencyRequest(string, string, string, time.Duration) {}
+
 // Option sets a part of a Client that has a default.
 type Option func(*Client)
 
-// WithMetrics sets where the client counts the answers that no mapping covers.
+// WithMetrics sets where the client records its calls.
 func WithMetrics(m Metrics) Option { return func(c *Client) { c.metrics = m } }
 
 // New builds the client of one peer. name is the peer's `dependency` value of LLD §13.1.
@@ -199,7 +204,20 @@ func (c *Client) Do(ctx context.Context, call Call) error {
 	return err
 }
 
+// once times one attempt. Only a peer that does not serve is an error: a refusal and a 304 are answers from one that
+// works.
 func (c *Client) once(ctx context.Context, call Call) error {
+	started := time.Now()
+	err := c.attempt(ctx, call)
+	outcome := "success"
+	if errors.Is(err, ErrUnavailable) {
+		outcome = "error"
+	}
+	c.metrics.DependencyRequest(c.name, call.Operation, outcome, time.Since(started))
+	return err
+}
+
+func (c *Client) attempt(ctx context.Context, call Call) error {
 	ctx, cancel := context.WithTimeout(ctx, call.Timeout)
 	defer cancel()
 	req, err := c.request(ctx, call)

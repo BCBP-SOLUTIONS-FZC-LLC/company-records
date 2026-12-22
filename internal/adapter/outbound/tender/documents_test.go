@@ -31,6 +31,13 @@ type stubTender struct {
 	srv     *httptest.Server
 }
 
+// timedMetrics is a mock that takes the timing of every call; the test states the counts it expects.
+func timedMetrics(t *testing.T) *mocks.MockMetrics {
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	return m
+}
+
 func newStub(t *testing.T) *stubTender {
 	t.Helper()
 	s := &stubTender{answers: map[string]func(http.ResponseWriter){}}
@@ -113,7 +120,7 @@ func TestAVersionThatTheTenderServiceRefusesIsListedAndCountedByReason(t *testin
 	wrongPurpose := s.on(uuid.New(), version("library_item", "indexed", false))
 	deleted := s.on(uuid.New(), version("vendor_prequalification", "indexed", true))
 	quarantined := s.on(uuid.New(), version("vendor_prequalification", "quarantined", false))
-	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m := timedMetrics(t)
 	m.EXPECT().DocumentCheckRefusal("not_found")
 	m.EXPECT().DocumentCheckRefusal("purpose")
 	m.EXPECT().DocumentCheckRefusal("deleted")
@@ -163,7 +170,7 @@ func TestARefusalOfTheServiceIdentityIsAConfigurationFaultCountedAndUnavailable(
 	for _, statusCode := range []int{401, 403} {
 		s := newStub(t)
 		id := s.on(uuid.New(), status(statusCode, `{"errorCode":"CALLER_NOT_ADMITTED"}`))
-		m := mocks.NewMockMetrics(gomock.NewController(t))
+		m := timedMetrics(t)
 		m.EXPECT().PeerUnmapped("tender-service", "CALLER_NOT_ADMITTED") // once: the client counts a 401 and the adapter a 403
 
 		err := s.checker(t, m).Check(context.Background(), tenant, port.PurposeVendorPrequalification, []uuid.UUID{id})
@@ -182,7 +189,7 @@ func TestAnAnswerNoMappingCoversIsCountedAndAnInternalError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := newStub(t)
 			id := s.on(uuid.New(), answer)
-			m := mocks.NewMockMetrics(gomock.NewController(t))
+			m := timedMetrics(t)
 			m.EXPECT().PeerUnmapped("tender-service", gomock.Any())
 
 			err := s.checker(t, m).Check(context.Background(), tenant, port.PurposeVendorPrequalification, []uuid.UUID{id})

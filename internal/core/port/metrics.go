@@ -20,6 +20,9 @@ type Metrics interface {
 	IdempotencyOutcome(result string)
 	// JobRun records one CronJob run under name.
 	JobRun(name string, r JobRun)
+	// DependencyRequest records the wall time of one attempt at a peer call, by dependency name, operation and
+	// outcome: success or error.
+	DependencyRequest(dependency, operation, outcome string, d time.Duration)
 }
 
 type JobRun struct {
@@ -50,3 +53,5 @@ func (NopMetrics) DocumentCheckRefusal(string) {}
 func (NopMetrics) ContactHashStale(int)        {}
 func (NopMetrics) IdempotencyOutcome(string)   {}
 func (NopMetrics) JobRun(string, JobRun)       {}
+
+func (NopMetrics) DependencyRequest(string, string, string, time.Duration) {}

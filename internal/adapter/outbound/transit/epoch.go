@@ -69,7 +69,7 @@ func (e *Epoch) ReadEpoch(ctx context.Context) (int, error) {
 	}
 	err = e.peer.Do(ctx, peer.Call{
 		Method: http.MethodGet, Path: fmt.Sprintf("/v1/%s/data/%s", url.PathEscape(e.cfg.KVMount), strings.Trim(e.cfg.KVPath, "/")),
-		Caller: peer.Workload, Header: http.Header{"X-Vault-Token": {token}}, Timeout: e.cfg.Timeout, Retries: 1, Response: &resp,
+		Caller: peer.Workload, Header: http.Header{"X-Vault-Token": {token}}, Timeout: e.cfg.Timeout, Retries: 1, Operation: "restore_epoch_read", Response: &resp,
 		KeepErrorBody: true,
 	})
 	var se *peer.StatusError
@@ -121,7 +121,7 @@ func (e *Epoch) kubernetesLogin(ctx context.Context) (string, time.Duration, err
 	err = e.peer.Do(ctx, peer.Call{
 		Method: http.MethodPost, Path: "/v1/auth/kubernetes/login", Caller: peer.Workload,
 		Body:    map[string]string{"role": e.cfg.AuthRole, "jwt": strings.TrimSpace(string(jwt))},
-		Timeout: e.cfg.Timeout, Retries: 1, Response: &resp,
+		Timeout: e.cfg.Timeout, Retries: 1, Operation: "kubernetes_login", Response: &resp,
 	})
 	if err != nil {
 		return "", 0, fmt.Errorf("epoch login: %w", err)

@@ -112,7 +112,7 @@ func (c *Client) read(ctx context.Context, tenantID uuid.UUID, from, to time.Tim
 		var got answer
 		err := c.peer.Do(ctx, peer.Call{
 			Method: http.MethodGet, Path: "/api/v1/internal/audit/events?" + q.Encode(), Caller: peer.SystemInternal,
-			Header: http.Header{"X-User-Id": {actor}}, Timeout: c.timeout, Retries: 1, Response: &got,
+			Header: http.Header{"X-User-Id": {actor}}, Timeout: c.timeout, Retries: 1, Operation: "events_read", Response: &got,
 		})
 		var se *peer.StatusError
 		if errors.As(err, &se) && se.Status == http.StatusUnprocessableEntity && strings.EqualFold(se.Code, "range_too_large") {

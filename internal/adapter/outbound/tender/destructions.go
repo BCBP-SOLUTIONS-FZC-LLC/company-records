@@ -53,7 +53,7 @@ func (d *Destructions) DepartedTenants(ctx context.Context, changedAfter time.Ti
 		var page keyDestructionPage
 		err := d.peer.Do(ctx, peer.Call{
 			Method: http.MethodGet, Path: "/api/v1/internal/key-destructions?" + q.Encode(), Caller: peer.SystemInternal,
-			Timeout: d.timeout, Retries: 1, Response: &page,
+			Timeout: d.timeout, Retries: 1, Operation: "key_destructions", Response: &page,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("destruction register read: %w", err)
