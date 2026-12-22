@@ -58,6 +58,9 @@ transit:
   # library's retries (LLD §6.2 item 8).
   timeout: 2s
   retries: 1
+encryption:
+  # The tenant whose key the readiness check of the key store uses; empty skips the key checks (LLD §8.1).
+  probeTenantId: ""
 epoch:
   kvPath: company-records/restore-epoch
 

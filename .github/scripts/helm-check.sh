@@ -151,6 +151,12 @@ if grep -q "OPENBAO_CA_FILE" <<<"$(document CronJob company-records-idempotency-
   echo "::error file=${BASE_VALUES},title=job secrets::a CronJob that does not reach OpenBao mounts its CA"
   FAILED=1
 fi
+probed=$(helm template "${RELEASE_NAME}" "${CHART_DIR}" "${SHARED_SETS[@]}" --namespace "${NAMESPACE}" \
+  -f "${BASE_VALUES}" --set encryption.probeTenantId=0197c000-0000-7000-8000-000000000001)
+if ! grep -q -A1 "name: ENCRYPTION_PROBE_TENANT_ID" <<<"${probed}"; then
+  echo "::error file=${BASE_VALUES},title=key probe::encryption.probeTenantId does not reach the workloads"
+  FAILED=1
+fi
 plain=$(helm template "${RELEASE_NAME}" "${CHART_DIR}" "${SHARED_SETS[@]}" \
   --namespace "${NAMESPACE}" -f "${BASE_VALUES}" -f "${CHART_DIR}/values-prod.yaml")
 if grep -q "company-records-restore-repair" <<<"${plain}"; then
