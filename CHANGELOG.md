@@ -12,6 +12,7 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 - A privacy request over more than about 100 records is on the audit trail. Its entry passed the audit library's metadata limit and was dropped while the request went ahead. The records are now listed over entries of 50, each with the contact hashes and its part number, and an entry the library would refuse fails its write.
 - An erasure, an access request or a client match no longer misses a record while the contact re-hash runs. The address is also hashed under the key's latest version, and the search repeats when the versions of the lookup moved under it.
 - The migrations apply under a migration role that is no superuser and cannot create roles. **Operator action required:** the platform's role setup creates the service's roles, grants `cr_tenant_delete` to `cr_app` (`INHERIT FALSE`) and makes `cr_migrator` a member of `cr_system`.
+- A first install runs its migration Job. The Job named a ServiceAccount that Helm creates only after the hooks; the migrator's account and its NetworkPolicy are now hooks before it.
 
 ### Changed
 

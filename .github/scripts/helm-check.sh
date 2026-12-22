@@ -123,6 +123,18 @@ for want in "restore-repair" RESTORE_POINT 2030-05-06T07:08:09Z DATABASE_URL_FIL
     FAILED=1
   fi
 done
+# On a first install Helm runs the pre-install hooks before it creates anything else, so what the migration Job needs is
+# a hook of a lower weight than the Job.
+for need in "ServiceAccount company-records-migrator" "NetworkPolicy company-records-migrate"; do
+  read -r kind name <<<"${need}"
+  object=$(document "${kind}" "${name}")
+  for want in '"helm.sh/hook": pre-install,pre-upgrade' '"helm.sh/hook-weight": "-5"'; do
+    if ! grep -qF -- "${want}" <<<"${object}"; then
+      echo "::error file=${BASE_VALUES},title=first install::the ${kind} ${name} of the migration Job is not a hook before it"
+      FAILED=1
+    fi
+  done
+done
 rehash_cronjob=$(document CronJob company-records-contact-rehash)
 if ! grep -q "suspend: false" <<<"${rehash_cronjob}"; then
   echo "::error file=${BASE_VALUES},title=contact re-hash::the contact re-hash CronJob must render unsuspended"
