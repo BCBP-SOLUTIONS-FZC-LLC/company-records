@@ -21,6 +21,7 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 - The chart takes `encryption.probeTenantId`, so the readiness check of the key store can check a key; the value was missing and the key checks were always skipped.
 - An `Idempotency-Key` past its 24 hours that the prune has not removed counts as absent: the request runs as a new one, where it replayed the old answer or refused with `422`.
 - An erasure on a tenant whose lookup holds no hash records the address's hash under the key's latest version, so a restore replay can remove a contact the restore brings back.
+- A record whose stored contacts are damaged no longer stops an erasure, a restore replay or the contact re-hash: every other record is done, and the failure is answered at the end.
 - A repeat that finds its key row deleted before it can read it inserts the row, where it went on as if it held one.
 
 ### Changed

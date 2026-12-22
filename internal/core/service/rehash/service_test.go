@@ -383,6 +383,28 @@ func TestRunCountsATenantWhoseStepFailedAsBehindAndGoesOnToTheNext(t *testing.T)
 	}
 }
 
+func TestRunPassesOverADamagedRecordAndCountsTheTenantAsBehind(t *testing.T) {
+	f := newFix(t)
+	bad, good, vend := stale(port.KindClient, rid(1), 4), stale(port.KindClient, rid(2), 4), stale(port.KindVendor, rid(3), 4)
+	f.claim(nil, behind(tenantA))
+	f.latest(tenantA, 2)
+	f.page(tenantA, port.KindClient, nil, bad, good)
+	f.page(tenantA, port.KindClient, after(rid(2)))
+	f.page(tenantA, port.KindVendor, nil, vend)
+	f.crypto.EXPECT().Decrypt(outsideTx(), tenantA, []port.Protected{{Table: port.KindClient, RowID: bad.Ref.ID, Ciphertext: bad.Ciphertext}}).
+		Return(nil, errcode.Wrap(errcode.EncryptionUnavailable, "", port.ErrDamagedValue))
+	f.rehash(tenantA, good, []string{"bob@example.com"}, []string{"v2:bob"})
+	f.rehash(tenantA, vend, []string{"ann@example.com"}, []string{"v2:ann"})
+
+	res, err := f.svc.Run(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, res.Rehashed)
+	assert.Equal(t, 1, res.Behind)
+	require.Len(t, res.Failures, 1)
+	assert.ErrorIs(t, res.Failures[0].Err, port.ErrDamagedValue)
+}
+
 func TestRunAnswersAFailedClaim(t *testing.T) {
 	f := newFix(t)
 	f.claims.EXPECT().ClaimKeyVersions(outsideTx(), nil, 2).Return(nil, errBoom)

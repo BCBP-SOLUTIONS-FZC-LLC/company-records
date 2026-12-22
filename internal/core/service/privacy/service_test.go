@@ -57,6 +57,8 @@ func (fixedClock) Now() time.Time { return now }
 type fakeCrypto struct {
 	order                                       *[]string
 	encryptErr, decryptErr, hashErr, versionErr error
+	// damaged is what a decrypt of a row's object answers.
+	damaged map[uuid.UUID]error
 }
 
 func (c *fakeCrypto) Encrypt(_ context.Context, tenantID uuid.UUID, table string, id uuid.UUID, plaintext []byte) (string, error) {
@@ -71,6 +73,9 @@ func (c *fakeCrypto) Decrypt(_ context.Context, tenantID uuid.UUID, items []port
 	*c.order = append(*c.order, "decrypt")
 	if c.decryptErr != nil {
 		return nil, c.decryptErr
+	}
+	if err := c.damaged[items[0].RowID]; err != nil {
+		return nil, err
 	}
 	out := make([][]byte, len(items))
 	for i, it := range items {
@@ -880,6 +885,100 @@ func TestReapplyComparesEveryRecordWhenTheLookupHoldsAVersionWithoutARecordedHas
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
+}
+
+var threeRows = []uuid.UUID{rowID, uuid.MustParse("00000000-0000-7000-8000-0000000000d2"), uuid.MustParse("00000000-0000-7000-8000-0000000000d3")}
+
+// threeClients makes the store hold three clients with the contact, and gives the ids of those written.
+func (f *fix) threeClients() *[]uuid.UUID {
+	written := &[]uuid.UUID{}
+	rows := map[uuid.UUID]client.Client{}
+	for _, id := range threeRows {
+		row := clientRow(ann, bob)
+		raw, _ := json.Marshal(client.Protected{Contacts: []contact.Contact{ann, bob}})
+		row.ID, row.Ciphertext = id, fmt.Sprintf("ct|%s|%s|%s", client.Table, id, raw)
+		rows[id] = row
+	}
+	get := func(_ context.Context, _ uuid.UUID, id uuid.UUID) (client.Client, error) { return rows[id], nil }
+	f.clients.EXPECT().Get(gomock.Any(), tenant, gomock.Any()).DoAndReturn(get).AnyTimes()
+	f.clients.EXPECT().Lock(gomock.Any(), tenant, gomock.Any()).DoAndReturn(get).AnyTimes()
+	f.clients.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, c client.Client) error {
+		*written = append(*written, c.ID)
+		return nil
+	}).AnyTimes()
+	f.contacts.EXPECT().Replace(gomock.Any(), tenant, port.KindClient, gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	return written
+}
+
+func TestARecordWithADamagedValueIsPassedOverAndReportedAtTheEnd(t *testing.T) {
+	refs := []port.RecordRef{{Kind: port.KindClient, ID: threeRows[0]}, {Kind: port.KindClient, ID: threeRows[1]}, {Kind: port.KindClient, ID: threeRows[2]}}
+	damaged := errcode.Wrap(errcode.EncryptionUnavailable, "", port.ErrDamagedValue)
+	down := errcode.New(errcode.EncryptionUnavailable, "")
+	runs := map[string]func(f *fix) error{
+		"an erasure": func(f *fix) error {
+			f.versions(2, 3)
+			f.found(hashesOfAnn, refs...)
+			_, err := f.svc.Erase(context.Background(), tenantAdmin, asked)
+			return err
+		},
+		"a replay by the lookup": func(f *fix) error {
+			f.versions(2, 3)
+			f.found(hashesOfAnn, refs...)
+			n, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+			assert.Equal(t, len(f.events), n, "what was erased is counted with the error")
+			return err
+		},
+		"a replay over every record": func(f *fix) error {
+			f.versions(1)
+			f.cpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, replayPage).
+				Return([]client.Client{{ID: threeRows[0]}, {ID: threeRows[1]}, {ID: threeRows[2]}}, nil)
+			f.vpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, replayPage).Return(nil, nil).MaxTimes(1)
+			_, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+			return err
+		},
+	}
+	for name, run := range runs {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t)
+			written := f.threeClients()
+			f.crypto.damaged = map[uuid.UUID]error{threeRows[1]: damaged}
+
+			err := run(f)
+
+			assert.ErrorIs(t, err, port.ErrDamagedValue)
+			assert.Equal(t, "ENCRYPTION_UNAVAILABLE", codeOf(t, err))
+			assert.Equal(t, []uuid.UUID{threeRows[0], threeRows[2]}, *written)
+		})
+		t.Run(name+" with the key store down", func(t *testing.T) {
+			f := newFix(t)
+			written := f.threeClients()
+			f.crypto.damaged = map[uuid.UUID]error{threeRows[0]: down}
+
+			err := run(f)
+
+			assert.ErrorIs(t, err, down)
+			assert.Empty(t, *written, "the run stops at the first record")
+		})
+	}
+}
+
+func TestEraseOnAnEmptyLookupWritesNoEntryWhenTheKeyStoreIsDown(t *testing.T) {
+	down := errcode.New(errcode.EncryptionUnavailable, "")
+	for name, arrange := range map[string]func(c *fakeCrypto){
+		"the latest key version": func(c *fakeCrypto) { c.versionErr = down },
+		"the hash":               func(c *fakeCrypto) { c.hashErr = down },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t)
+			f.versions()
+			arrange(f.crypto)
+
+			_, err := f.svc.Erase(context.Background(), tenantAdmin, asked)
+
+			assert.ErrorIs(t, err, down)
+			assert.Empty(t, f.entries)
+		})
+	}
 }
 
 func TestReapplyStopsWhenTheRegisterCannotBeRead(t *testing.T) {

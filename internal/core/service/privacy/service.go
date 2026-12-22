@@ -120,14 +120,24 @@ func (s *Service) Erase(ctx context.Context, id identity.Identity, r Request) ([
 		return nil, err
 	}
 	var erased []Ref
+	// A record that will never open is passed over, so that it does not keep the address on the others for good; the
+	// request still answers its failure.
+	var damaged error
 	for _, ref := range refs {
 		done, err := s.erase(ctx, id, ref, dropEmail(r.Email))
+		if errors.Is(err, port.ErrDamagedValue) {
+			damaged = err
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
 		if done {
 			erased = append(erased, Ref{Kind: ref.Kind, ID: ref.ID})
 		}
+	}
+	if damaged != nil {
+		return nil, damaged
 	}
 	return erased, nil
 }
@@ -145,14 +155,22 @@ func (s *Service) Reapply(ctx context.Context, tenantID uuid.UUID, hashes []stri
 	}
 	id := identity.Identity{TenantID: tenantID, System: true}
 	changed := 0
+	var damaged error
 	err = s.recordsToReapply(ctx, tenantID, hashes, func(ref port.RecordRef) error {
 		done, err := s.erase(ctx, id, ref, drop)
 		if done {
 			changed++
 		}
+		if errors.Is(err, port.ErrDamagedValue) {
+			damaged = err
+			return nil
+		}
 		return err
 	})
-	return changed, err
+	if err != nil {
+		return changed, err
+	}
+	return changed, damaged
 }
 
 // recordsToReapply passes each record that may hold a recorded address to fn. The restored lookup is read only when

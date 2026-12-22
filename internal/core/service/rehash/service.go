@@ -144,6 +144,8 @@ func (s *Service) failed(ctx context.Context, res *Result, tenantID uuid.UUID, e
 // pass re-hashes every stale record of the tenant, clients first, each kind in pages in id order. It answers how many
 // records had changed before their lock and whether the tenant is closed.
 func (s *Service) pass(ctx context.Context, tenantID uuid.UUID, latest int, res *Result) (changed int, closed bool, err error) {
+	// A record that will never open is passed over, so that the others do not stay under an old key version for good.
+	var damaged error
 	for _, kind := range []string{port.KindClient, port.KindVendor} {
 		var cursor *uuid.UUID
 		for {
@@ -158,6 +160,10 @@ func (s *Service) pass(ctx context.Context, tenantID uuid.UUID, latest int, res 
 				outcome, err := s.record(ctx, tenantID, latest, r)
 				if errors.Is(err, errcode.New(errcode.TenantClosed, "")) {
 					return changed, true, nil
+				}
+				if errors.Is(err, port.ErrDamagedValue) {
+					damaged = err
+					continue
 				}
 				if err != nil {
 					return changed, false, err
@@ -177,7 +183,7 @@ func (s *Service) pass(ctx context.Context, tenantID uuid.UUID, latest int, res 
 			cursor = &last
 		}
 	}
-	return changed, false, nil
+	return changed, false, damaged
 }
 
 func (s *Service) page(ctx context.Context, tenantID uuid.UUID, kind string, latest int, after *uuid.UUID) ([]port.StaleRecord, error) {

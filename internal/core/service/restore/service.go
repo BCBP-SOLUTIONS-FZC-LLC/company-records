@@ -172,6 +172,8 @@ func (s *Service) repair(ctx context.Context, id uuid.UUID, inRegister bool, res
 	}
 	// The parts of one request each carry its hashes, so a set of hashes is applied once.
 	applied := map[string]bool{}
+	// An erasure that met a damaged record has erased every other one, so the later entries still run.
+	var damaged error
 	for _, e := range entries {
 		if e.EntryType != EntryContactErasure {
 			continue
@@ -188,12 +190,16 @@ func (s *Service) repair(ctx context.Context, id uuid.UUID, inRegister bool, res
 		}
 		applied[set] = true
 		n, err := s.d.Eraser.Reapply(ctx, id, recorded.ContactHashes)
-		if err != nil {
-			return fmt.Errorf("re-apply the erasure of entry %s: %w", e.ID, err)
-		}
 		res.Erased += n
+		if err != nil {
+			err = fmt.Errorf("re-apply the erasure of entry %s: %w", e.ID, err)
+			if !errors.Is(err, port.ErrDamagedValue) {
+				return errors.Join(damaged, err)
+			}
+			damaged = errors.Join(damaged, err)
+		}
 	}
-	return nil
+	return damaged
 }
 
 // redelete repeats a deletion that answered SERVICE_UNAVAILABLE for its budget, as the Tender Service's repeat does.
