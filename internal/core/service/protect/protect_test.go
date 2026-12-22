@@ -112,7 +112,9 @@ func versionedHashes(t *testing.T, latest int) *mocks.MockEncrypter {
 	crypto := mocks.NewMockEncrypter(gomock.NewController(t))
 	crypto.EXPECT().LatestKeyVersion(gomock.Any(), tenant).Return(latest, nil)
 	crypto.EXPECT().Hash(gomock.Any(), tenant, gomock.Any(), "a@x.org").DoAndReturn(
-		func(_ context.Context, _ uuid.UUID, v int, _ string) (string, error) { return fmt.Sprintf("v%d:a", v), nil }).AnyTimes()
+		func(_ context.Context, _ uuid.UUID, v int, _ string) (string, error) {
+			return fmt.Sprintf("v%d:a", v), nil
+		}).AnyTimes()
 	return crypto
 }
 

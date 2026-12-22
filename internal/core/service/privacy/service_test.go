@@ -448,7 +448,7 @@ func TestARequestEntryOfManyRecordsIsSplitIntoPartsThatEachStayUnderTheMetadataL
 	require.NoError(t, err)
 	require.Len(t, f.entries, 3)
 	assert.Equal(t, []string{"key-version", "hash", "hash", "hash", "begin", "audit:privacy.contact_erasure", "audit:privacy.contact_erasure",
-		"audit:privacy.contact_erasure", "end", "read"}, f.order[:10],"every part is written, in one transaction, before a record is read")
+		"audit:privacy.contact_erasure", "end", "read"}, f.order[:10], "every part is written, in one transaction, before a record is read")
 	var listed []string
 	for i, e := range f.entries {
 		assert.Equal(t, []string{reqID.String(), "7", strconv.Itoa(i + 1)}, e.KeyParts)
