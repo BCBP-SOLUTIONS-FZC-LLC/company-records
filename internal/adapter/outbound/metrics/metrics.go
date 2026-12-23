@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	events "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -70,7 +69,7 @@ func New(reg gincommon.Registerer) (*Metrics, error) {
 	add(err)
 	m.jobItems, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_job_items_total", "Items a CronJob run handled, by result.", "result"))
 	add(err)
-	m.dependency, err = dependencyHistogram(reg)
+	m.dependency, err = gincommon.NewSharedHistogramVec(reg, "platform_dependency_request_seconds")
 	add(err)
 	return m, errors.Join(errs...)
 }
@@ -118,31 +117,6 @@ func (m *Metrics) JobRun(_ string, r port.JobRun) {
 
 func (m *Metrics) DependencyRequest(dependency, operation, outcome string, d time.Duration) {
 	m.dependency.WithLabelValues(dependency, operation, outcome).Observe(d.Seconds())
-}
-
-const dependencyMetric = "platform_dependency_request_seconds"
-
-var dependencyBuckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
-
-// dependencyHistogram gives platform_dependency_request_seconds. platform-events registers this histogram first, for its
-// SQS calls, with its own help text, which differs from the one of the platform-gincommon registry, so
-// gincommon.NewSharedHistogramVec conflicts with it. A collector built with platform-events' help text is the same
-// descriptor, so registering it hands back the one platform-events holds.
-func dependencyHistogram(reg gincommon.Registerer) (*gincommon.HistogramVec, error) {
-	if reg == nil {
-		reg = gincommon.MetricsRegisterer()
-	}
-	var help string
-	for _, e := range events.MetricsRegistry() {
-		if e.Name == dependencyMetric {
-			help = e.HelpText()
-		}
-	}
-	// metric-guard: shared with platform-events
-	h := prometheus.NewHistogramVec(prometheus.HistogramOpts{
-		Name: dependencyMetric, Help: help, ConstLabels: gincommon.MetricsConstLabels(), Buckets: dependencyBuckets,
-	}, []string{"dependency", "operation", "outcome"})
-	return reuse(h, reg.Register(h))
 }
 
 // capped keeps the first 50 values of a peer-supplied label and folds the rest into __other__.

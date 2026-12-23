@@ -6,10 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit/pkg/audit"
 	events "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/prometheus/client_golang/prometheus"
@@ -25,24 +28,67 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestTheDependencyHistogramIsTheOnePlatformEventsRegistered(t *testing.T) {
-	reg := prometheus.NewRegistry()
-	_, err := events.InitMetrics(events.MetricsIdentityFromLabels(gincommon.MetricsConstLabels()), reg)
-	require.NoError(t, err)
-	m, err := New(reg)
-	require.NoError(t, err)
-
-	m.DependencyRequest("tender-service", "document_version", "success", time.Millisecond)
-
-	families, err := reg.Gather()
-	require.NoError(t, err)
-	var series int
-	for _, f := range families {
-		if f.GetName() == "platform_dependency_request_seconds" {
-			series += len(f.GetMetric())
+// orders lists every order of the names.
+func orders(names []string) [][]string {
+	if len(names) < 2 {
+		return [][]string{names}
+	}
+	var out [][]string
+	for i, first := range names {
+		for _, rest := range orders(slices.Concat(names[:i], names[i+1:])) {
+			out = append(out, append([]string{first}, rest...))
 		}
 	}
-	assert.Equal(t, 1, series)
+	return out
+}
+
+func TestTheDependencyHistogramIsSharedWithThePlatformLibrariesInAnyOrder(t *testing.T) {
+	for _, order := range orders([]string{"events", "audit", "encryption", "service"}) {
+		t.Run(strings.Join(order, ","), func(t *testing.T) {
+			reg := prometheus.NewRegistry()
+			var m *Metrics
+			var library *gincommon.HistogramVec
+			register := map[string]func(){
+				"events": func() {
+					warnings, err := events.InitMetrics(events.MetricsIdentityFromLabels(gincommon.MetricsConstLabels()), reg)
+					require.NoError(t, err)
+					assert.Empty(t, warnings)
+				},
+				"audit": func() {
+					warnings, err := audit.InitMetrics(audit.MetricsIdentity{Domain: "tender_management", Service: "company-records", Environment: "dev"}, reg)
+					require.NoError(t, err)
+					assert.Empty(t, warnings)
+				},
+				// The encryption library takes no registry here; this is the call it makes for the histogram.
+				"encryption": func() {
+					var err error
+					library, err = gincommon.NewSharedHistogramVec(reg, "platform_dependency_request_seconds")
+					require.NoError(t, err)
+				},
+				"service": func() {
+					var err error
+					m, err = New(reg)
+					require.NoError(t, err)
+				},
+			}
+			for _, name := range order {
+				register[name]()
+			}
+
+			m.DependencyRequest("tender-service", "document_version", "success", time.Millisecond)
+			library.WithLabelValues("openbao", "decrypt", "success").Observe(0.001)
+
+			families, err := reg.Gather()
+			require.NoError(t, err)
+			var series int
+			for _, f := range families {
+				if f.GetName() == "platform_dependency_request_seconds" {
+					series += len(f.GetMetric())
+				}
+			}
+			assert.Equal(t, 2, series)
+		})
+	}
 }
 
 func TestTheCountersOfFixedNamesStartAtZero(t *testing.T) {
