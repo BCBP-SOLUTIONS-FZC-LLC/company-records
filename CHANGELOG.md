@@ -30,6 +30,7 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 
 ### Changed
 
+- A client's packaging file name no longer takes `{tender_reference}`, as in the Tender Service: a Tender has no number of its own. A rule set that holds it answers `422 PACKAGING_RULES_INVALID`; `{client_reference}` stays.
 - platform-events v2.7.0. The request metric of the Audit Log calls is registered again; before, a different help text left `platform_dependency_request_seconds{dependency="auditlog"}` out of every scrape.
 - LLD 0.3: both fixes above, and a contact erasure re-applied by the restore repair is recorded with the service's actor and no person.
 - Platform libraries at their latest releases: platform-encryption v0.4.0 (a batch decrypt above 8,192 items is refused; the service opens one row per call), platform-events v2.7.0, platform-gincommon v2.13.0 and platform-audit v0.1.4.

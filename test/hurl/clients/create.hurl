@@ -100,7 +100,7 @@ Idempotency-Key: {{newUuid}}
   "name": "Create Rules {{tag}}",
   "kind": "owner",
   "packaging_rules": {
-    "entries": [{"source": "deliverable:technical_offer", "folder": "Technical/Offer", "file_name": "{tender_reference}-{n}", "format": "pdf"}],
+    "entries": [{"source": "deliverable:technical_offer", "folder": "Technical/Offer", "file_name": "{client_reference}-{n}", "format": "pdf"}],
     "max_file_bytes": 2097152
   }
 }
