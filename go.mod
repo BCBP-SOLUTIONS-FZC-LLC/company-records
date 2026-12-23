@@ -6,7 +6,7 @@ require (
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit v0.1.3
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption v0.3.0
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2 v2.6.0
-	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2 v2.12.0
+	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2 v2.13.0
 	github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2 v2.2.1
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.30

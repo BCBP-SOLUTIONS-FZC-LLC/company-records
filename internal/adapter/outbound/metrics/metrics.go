@@ -11,7 +11,6 @@ import (
 	events "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-events/v2/pkg/events"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/push"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 )
@@ -178,7 +177,7 @@ const pushJob = "company-records-jobs"
 // Push sends the registry's series to the Pushgateway, grouped by cronjob. POST semantics keep the series a failed
 // run does not set, so a last success survives it.
 func Push(ctx context.Context, url, cronjob string, g gincommon.Gatherer) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return push.New(url, pushJob).Grouping(LabelCronJob, cronjob).Gatherer(g).AddContext(ctx)
+	return gincommon.PushAddMetrics(ctx, gincommon.PushConfig{
+		URL: url, Job: pushJob, Grouping: map[string]string{LabelCronJob: cronjob}, Gatherer: g,
+	})
 }
