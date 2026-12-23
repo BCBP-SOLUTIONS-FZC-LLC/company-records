@@ -43,6 +43,16 @@ func (o *Outbox) Enqueue(ctx context.Context, evs ...port.Event) error {
 	return nil
 }
 
+// DeleteUnpublished deletes every event of the tenant that no relay has published, in one statement in the caller's
+// transaction (LLD §2.7 item 3).
+func DeleteUnpublished(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	tx, ok := TxFrom(ctx)
+	if !ok {
+		return 0, ErrNoTx
+	}
+	return outbox.DeleteUnpublishedForTenant(ctx, tx, tenantID.String()) //nolint:wrapcheck // the caller names the table
+}
+
 func envelope(ctx context.Context, ev port.Event) (events.Envelope[json.RawMessage], error) {
 	payload, err := json.Marshal(ev.Payload)
 	if err != nil {

@@ -368,6 +368,21 @@ func TestTheDeletionRoleDeletesATenantInTheOrderOfTheLLD(t *testing.T) {
 	assert.Equal(t, 1, remaining)
 }
 
+func TestTheDeletionRoleUpdatesOnlyTheScheduleOfAnOutboxEvent(t *testing.T) {
+	w := seed(t, newID())
+
+	rows, err := admin(t).Query(context.Background(), `SELECT a.attrelid::regclass::text || '.' || a.attname FROM pg_attribute a
+		WHERE a.attrelid IN ('outbox_events'::regclass, 'outbox_dead_letters'::regclass) AND a.attnum > 0 AND NOT a.attisdropped
+		  AND has_column_privilege('cr_tenant_delete', a.attrelid, a.attnum, 'UPDATE')`)
+	require.NoError(t, err)
+	columns, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"outbox_events.scheduled_at"}, columns)
+	assert.NoError(t, tryExec(beginDeletion(t, w.tenant), `UPDATE outbox_events SET scheduled_at = scheduled_at WHERE false`))
+	assert.Equal(t, "42501", sqlState(tryExec(beginDeletion(t, w.tenant), `UPDATE outbox_events SET published_at = now() WHERE false`)))
+}
+
 func TestTheDeletionRoleIsLimited(t *testing.T) {
 	w := seed(t, newID())
 

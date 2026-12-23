@@ -331,6 +331,8 @@ GRANT SELECT (ordering_key, published_at) ON outbox_events TO cr_app;
 GRANT SELECT, UPDATE, DELETE ON outbox_events, outbox_dead_letters TO cr_relay;
 GRANT INSERT ON outbox_dead_letters TO cr_relay;
 GRANT SELECT, DELETE ON outbox_events, outbox_dead_letters TO cr_tenant_delete;
+-- The library's purge of one tenant locks its unpublished rows and promotes the next of each ordering key.
+GRANT UPDATE (scheduled_at) ON outbox_events TO cr_tenant_delete;
 
 ALTER TABLE pending_audit_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pending_audit_entries FORCE ROW LEVEL SECURITY;

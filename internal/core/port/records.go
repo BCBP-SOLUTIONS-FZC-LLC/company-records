@@ -64,6 +64,6 @@ type TenantDeletion interface {
 	Close(ctx context.Context, tenantID uuid.UUID, at time.Time) (bool, error)
 	// DeleteBatch deletes at most limit rows of the tenant from table, which is one of DeletionOrder, and answers how many
 	// went. It runs in the transaction of ctx, which holds the deletion role. The outbox tables lose only the rows no
-	// relay has published.
+	// relay has published; TableOutboxEvents loses all of them at once, whatever the limit.
 	DeleteBatch(ctx context.Context, tenantID uuid.UUID, table string, limit int) (int, error)
 }

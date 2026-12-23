@@ -47,6 +47,8 @@ func TestEnvelope(t *testing.T) {
 	_, err = envelope(ctx, port.Event{Type: "X", Payload: func() {}})
 	assert.ErrorContains(t, err, "encode X")
 	assert.ErrorIs(t, NewOutbox().Enqueue(ctx, port.Event{}), ErrNoTx)
+	_, err = DeleteUnpublished(ctx, tenant)
+	assert.ErrorIs(t, err, ErrNoTx)
 }
 
 func TestEnvelopeOfAJobRunCarriesTheRunIdAsCorrelationId(t *testing.T) {

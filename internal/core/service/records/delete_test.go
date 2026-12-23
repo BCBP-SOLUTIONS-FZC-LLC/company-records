@@ -132,6 +132,47 @@ func TestDeleteStopsTakingBatchesWhenItsBudgetIsSpentAndAnswersUnavailable(t *te
 	assert.Equal(t, 2, batches, "the third batch is not taken once 8 s have passed")
 }
 
+// cutOff is a batch that runs until its context ends, as a statement held by a lock does.
+func cutOff(t *testing.T, started func()) func(context.Context, uuid.UUID, string, int) (int, error) {
+	return func(ctx context.Context, _ uuid.UUID, _ string, _ int) (int, error) {
+		started()
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-time.After(10 * time.Second):
+			t.Error("the context of the batch does not end")
+			return 0, nil
+		}
+	}
+}
+
+func TestDeleteCutsOffABatchThatOutlivesTheBudgetAndAnswersUnavailable(t *testing.T) {
+	f := newFix(t)
+	f.svc.d.Budget = 10 * time.Millisecond
+	f.transactions()
+	f.closes(false)
+	f.deletion.EXPECT().DeleteBatch(inTx("deletion"), tenant, port.TableLibraryVersions, 2).DoAndReturn(cutOff(t, func() {}))
+
+	err := f.svc.Delete(context.Background(), tenant)
+
+	e, ok := errcode.As(err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, errcode.ServiceUnavailable.Name(), e.Code.Name())
+	assert.Equal(t, time.Second, e.RetryAfter)
+}
+
+func TestDeleteOfACallerThatGaveUpAnswersItsError(t *testing.T) {
+	f := newFix(t)
+	f.transactions()
+	f.closes(false)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.deletion.EXPECT().DeleteBatch(inTx("deletion"), tenant, port.TableLibraryVersions, 2).DoAndReturn(cutOff(t, cancel))
+
+	err := f.svc.Delete(ctx, tenant)
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
 func TestDeleteAnswersTheFailureOfEachStep(t *testing.T) {
 	for name, arrange := range map[string]func(*fix){
 		"closure": func(f *fix) {

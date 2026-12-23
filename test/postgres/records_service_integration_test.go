@@ -3,6 +3,7 @@
 package postgres_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	pgtenant "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/tenant"
 	pgvendor "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/vendors"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/client"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/errcode"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/library"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/vendor"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
@@ -61,6 +63,38 @@ func TestADeletionWhoseAuditEntryFailsRollsTheClosureBackAndDeletesNoRow(t *test
 	require.NoError(t, svc.Delete(t.Context(), mine.tenant), "the repeat closes the tenant as new")
 	assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM pending_audit_entries WHERE tenant_id = $1 AND entry::text LIKE '%tenant.records_deleted%'`, mine.tenant))
 	assert.Zero(t, adminCount(t, `SELECT count(*) FROM client WHERE tenant_id = $1`, mine.tenant))
+}
+
+func TestADeletionCutOffInTheOutboxPurgeAnswersUnavailableAndTheRepeatFinishes(t *testing.T) {
+	pool := longLockPool(t)
+	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
+	require.NoError(t, err)
+	svc := records.New(records.Deps{
+		Run: postgres.NewTransactor(pool, port.NopMetrics{}), Deletion: pgtenant.NewStore(30 * time.Second),
+		Audit: audittrail.New(enq, 0), Clock: fixedClock{at: libraryServiceNow}, Budget: 3 * time.Second,
+	})
+	mine := seed(t, newID())
+	unpublished, _, dead := tenantOutbox(t, mine.tenant)
+	relay := begin(t, "cr_relay", mine.tenant)
+	exec(t, relay, `SELECT id FROM outbox_events WHERE id = $1 FOR UPDATE`, unpublished)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	err = svc.Delete(ctx, mine.tenant)
+
+	refusal, ok := errcode.As(err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, errcode.ServiceUnavailable.Name(), refusal.Code.Name())
+	assert.Equal(t, time.Second, refusal.RetryAfter)
+	require.NoError(t, ctx.Err(), "the budget ended the purge, not the caller")
+	assert.Zero(t, adminCount(t, `SELECT count(*) FROM client WHERE tenant_id = $1`, mine.tenant), "the run reached the outbox")
+	assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM outbox_events WHERE id = $1`, unpublished))
+
+	require.NoError(t, relay.Rollback(context.Background()))
+	require.NoError(t, svc.Delete(ctx, mine.tenant))
+
+	assert.Zero(t, adminCount(t, `SELECT count(*) FROM outbox_events WHERE id = $1`, unpublished))
+	assert.Zero(t, adminCount(t, `SELECT count(*) FROM outbox_dead_letters WHERE id = $1`, dead))
 }
 
 func TestARecordsReadOfOneTenantReturnsItsRecordsAndNoneOfAnother(t *testing.T) {
