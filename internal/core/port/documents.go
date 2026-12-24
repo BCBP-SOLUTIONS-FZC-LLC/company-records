@@ -16,6 +16,8 @@ const PurposeLibraryItem = "library_item"
 // contract §5.1). It runs before the transaction of a write and never inside one.
 type DocumentChecker interface {
 	// Check answers nil when every version passes. A version that fails answers DOCUMENT_REFERENCE_INVALID listing
-	// the ids, and a Tender Service that does not answer, or answers 401 or 403, answers DOCUMENT_CHECK_UNAVAILABLE.
+	// the ids, a version whose malware scan still runs answers DOCUMENT_SCAN_PENDING unless another one fails, and a
+	// Tender Service that does not answer, answers 401 or 403, or does not say how a scan ended answers
+	// DOCUMENT_CHECK_UNAVAILABLE.
 	Check(ctx context.Context, tenantID uuid.UUID, purpose string, ids []uuid.UUID) error
 }

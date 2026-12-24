@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,9 +61,18 @@ func newStub(t *testing.T) *stubTender {
 }
 
 func version(purpose, state string, deleted bool) func(http.ResponseWriter) {
+	return answer(purpose, state, deleted, `"scan_state":"clean",`)
+}
+
+// scanned is a vendor prequalification version that is otherwise fit to name, with the given scan state.
+func scanned(state string) func(http.ResponseWriter) {
+	return answer(port.PurposeVendorPrequalification, "indexed", false, `"scan_state":"`+state+`",`)
+}
+
+func answer(purpose, state string, deleted bool, scan string) func(http.ResponseWriter) {
 	return func(w http.ResponseWriter) {
 		_, _ = w.Write([]byte(`{"id":"x","tenant_purpose":"` + purpose + `","name":"n","media_type":"application/pdf","size_bytes":1,` +
-			`"content_hash":"h","ingest_state":"` + state + `","deleted":` + map[bool]string{true: "true", false: "false"}[deleted] + `,"received_at":"2030-01-01T00:00:00Z"}`))
+			`"content_hash":"h","ingest_state":"` + state + `",` + scan + `"deleted":` + strconv.FormatBool(deleted) + `,"received_at":"2030-01-01T00:00:00Z"}`))
 	}
 }
 
@@ -141,6 +151,80 @@ func TestAVersionThatTheTenderServiceRefusesIsListedAndCountedByReason(t *testin
 	code, ext := codeOf(t, err)
 	assert.Equal(t, "DOCUMENT_REFERENCE_INVALID", code)
 	assert.Equal(t, []string{unknown.String(), wrongPurpose.String(), deleted.String(), quarantined.String()}, ext["document_version_ids"], "in the order the ids were named")
+}
+
+func TestAFileTheScanBlockedIsRefused(t *testing.T) {
+	for _, state := range []string{"infected", "unscannable", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			s := newStub(t)
+			id := s.on(uuid.New(), scanned(state))
+			m := timedMetrics(t)
+			m.EXPECT().DocumentCheckRefusal("scan_blocked")
+
+			err := s.checker(t, m).Check(context.Background(), tenant, port.PurposeVendorPrequalification, []uuid.UUID{id})
+
+			code, ext := codeOf(t, err)
+			assert.Equal(t, "DOCUMENT_REFERENCE_INVALID", code)
+			assert.Equal(t, []string{id.String()}, ext["document_version_ids"])
+		})
+	}
+}
+
+func TestAFileStillBeingScannedIsPendingAndNamed(t *testing.T) {
+	s := newStub(t)
+	clean := s.on(uuid.New(), scanned("clean"))
+	first := s.on(uuid.New(), scanned("pending"))
+	second := s.on(uuid.New(), scanned("pending"))
+	m := timedMetrics(t)
+	m.EXPECT().DocumentCheckRefusal("scan_pending").Times(2)
+
+	err := s.checker(t, m).Check(context.Background(), tenant, port.PurposeVendorPrequalification, []uuid.UUID{first, clean, second})
+
+	code, ext := codeOf(t, err)
+	assert.Equal(t, "DOCUMENT_SCAN_PENDING", code)
+	assert.Equal(t, []string{first.String(), second.String()}, ext["document_version_ids"])
+}
+
+func TestARefusedVersionWinsOverAPendingOne(t *testing.T) {
+	s := newStub(t)
+	pending := s.on(uuid.New(), scanned("pending"))
+	blocked := s.on(uuid.New(), scanned("infected"))
+
+	err := s.checker(t, port.NopMetrics{}).Check(context.Background(), tenant, port.PurposeVendorPrequalification, []uuid.UUID{pending, blocked})
+
+	code, ext := codeOf(t, err)
+	assert.Equal(t, "DOCUMENT_REFERENCE_INVALID", code)
+	assert.Equal(t, []string{blocked.String()}, ext["document_version_ids"])
+}
+
+func TestAPendingVersionThatCannotBeNamedAnywayIsRefused(t *testing.T) {
+	s := newStub(t)
+	id := s.on(uuid.New(), answer(port.PurposeLibraryItem, "received", false, `"scan_state":"pending",`))
+
+	err := s.checker(t, port.NopMetrics{}).Check(context.Background(), tenant, port.PurposeVendorPrequalification, []uuid.UUID{id})
+
+	code, _ := codeOf(t, err)
+	assert.Equal(t, "DOCUMENT_REFERENCE_INVALID", code)
+}
+
+func TestAnAnswerWithoutAKnownScanStateIsUnavailableAndNeverClean(t *testing.T) {
+	for name, scan := range map[string]string{
+		"absent":  "",
+		"null":    `"scan_state":null,`,
+		"empty":   `"scan_state":"",`,
+		"unknown": `"scan_state":"skipped",`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStub(t)
+			broken := s.on(uuid.New(), answer(port.PurposeVendorPrequalification, "indexed", false, scan))
+			refused := s.on(uuid.New(), scanned("infected"))
+
+			err := s.checker(t, port.NopMetrics{}).Check(context.Background(), tenant, port.PurposeVendorPrequalification, []uuid.UUID{refused, broken})
+
+			code, _ := codeOf(t, err)
+			assert.Equal(t, "DOCUMENT_CHECK_UNAVAILABLE", code)
+		})
+	}
 }
 
 func TestATenderServiceThatDoesNotAnswerIsRetriedOnceAndThenUnavailable(t *testing.T) {

@@ -355,6 +355,7 @@ func TestADocumentThatFailsTheCheckWritesNothingAndFreesTheCreateKey(t *testing.
 	for name, failure := range map[string]error{
 		"refused":     errcode.New(errcode.DocumentReferenceInvalid, "").With("document_version_ids", []string{"x"}),
 		"unavailable": errcode.New(errcode.DocumentCheckUnavailable, ""),
+		"pending":     errcode.New(errcode.DocumentScanPending, "").With("document_version_ids", []string{"x"}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newVendorsFixture(t)

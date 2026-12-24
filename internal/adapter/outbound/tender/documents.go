@@ -38,6 +38,12 @@ func (d *Documents) WithMetrics(m port.Metrics) *Documents {
 	return d
 }
 
+// The reasons a version is counted under. A pending scan is the one the caller can wait out.
+const (
+	scanBlocked = "scan_blocked"
+	scanPending = "scan_pending"
+)
+
 // outcome is what the read of one version says: refused for a reason, or an error that stops the check.
 type outcome struct {
 	refused string
@@ -48,6 +54,7 @@ type outcome struct {
 type tenantDocumentVersion struct {
 	TenantPurpose string `json:"tenant_purpose"`
 	IngestState   string `json:"ingest_state"`
+	ScanState     string `json:"scan_state"`
 	Deleted       bool   `json:"deleted"`
 }
 
@@ -68,15 +75,24 @@ func (d *Documents) Check(ctx context.Context, tenantID uuid.UUID, purpose strin
 			return o.err
 		}
 	}
-	var refused []string
+	var refused, pending []string
 	for i, o := range out {
-		if o.refused != "" {
-			d.metrics.DocumentCheckRefusal(o.refused)
+		if o.refused == "" {
+			continue
+		}
+		d.metrics.DocumentCheckRefusal(o.refused)
+		if o.refused == scanPending {
+			pending = append(pending, ids[i].String())
+		} else {
 			refused = append(refused, ids[i].String())
 		}
 	}
+	// A refusal wins: waiting for the other scans would not make the request pass (LLD §4.5).
 	if len(refused) > 0 {
 		return errcode.New(errcode.DocumentReferenceInvalid, "A document version cannot be named.").With("document_version_ids", refused)
+	}
+	if len(pending) > 0 {
+		return errcode.New(errcode.DocumentScanPending, "The malware scan of a document version still runs.").With("document_version_ids", pending)
 	}
 	return nil
 }
@@ -90,6 +106,10 @@ func (d *Documents) read(ctx context.Context, tenantID uuid.UUID, purpose string
 	var se *peer.StatusError
 	switch {
 	case err == nil:
+		// An answer that does not say how the scan ended is broken, like one that cannot be decoded.
+		if !knownScanState(v.ScanState) {
+			return outcome{err: errcode.Wrap(errcode.DocumentCheckUnavailable, "", fmt.Errorf("tender-service: scan_state %q", v.ScanState))}
+		}
 		return outcome{refused: refusal(v, purpose)}
 	case errors.As(err, &se) && se.Status == http.StatusNotFound && se.Code == notFound:
 		return outcome{refused: "not_found"}
@@ -103,6 +123,14 @@ func (d *Documents) read(ctx context.Context, tenantID uuid.UUID, purpose string
 	return outcome{err: errcode.Wrap(errcode.DocumentCheckUnavailable, "", err)}
 }
 
+func knownScanState(s string) bool {
+	switch s {
+	case "pending", "clean", "infected", "unscannable", "failed":
+		return true
+	}
+	return false
+}
+
 // refusal is the reason a version cannot be named, or empty when it can (contract §5.1).
 func refusal(v tenantDocumentVersion, purpose string) string {
 	switch {
@@ -112,6 +140,10 @@ func refusal(v tenantDocumentVersion, purpose string) string {
 		return "deleted"
 	case v.IngestState == "quarantined":
 		return "quarantined"
+	case v.ScanState == "pending":
+		return scanPending
+	case v.ScanState != "clean":
+		return scanBlocked
 	}
 	return ""
 }

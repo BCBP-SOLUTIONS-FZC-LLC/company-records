@@ -25,7 +25,7 @@ func TestCodes_HaveTheStatusOfTheCatalogue(t *testing.T) {
 		RecordAlreadyArchived: 409, RecordNotArchived: 409, PackagingRulesInvalid: 422,
 		LibraryItemNotFound: 404, LibraryValidityRequired: 422, LibraryFieldInvalid: 422,
 		LibraryItemRetired: 409, LibraryItemNotRetired: 409, DocumentReferenceInvalid: 422,
-		DocumentCheckUnavailable: 503, OptimisticLockConflict: 409, IdempotencyKeyInFlight: 409,
+		DocumentCheckUnavailable: 503, DocumentScanPending: 409, OptimisticLockConflict: 409, IdempotencyKeyInFlight: 409,
 		IdempotencyKeyReused: 422, FreshAuthenticationRequired: 401, ValidationFailed: 400,
 		UnsupportedMediaType: 415, EncryptionUnavailable: 503, DepartmentsUnavailable: 503, DepartmentReferenceInvalid: 422,
 		ServiceUnavailable: 503, InternalError: 500, InvalidCursor: 400, IdentityMissing: 401,
@@ -36,6 +36,7 @@ func TestCodes_HaveTheStatusOfTheCatalogue(t *testing.T) {
 	}
 	assert.Len(t, All(), len(want), "every registered code is in the catalogue")
 	assert.True(t, ServiceUnavailable.Retryable())
+	assert.True(t, DocumentScanPending.Retryable(), "the caller repeats after the verdict")
 	assert.False(t, ClientNotFound.Retryable())
 }
 

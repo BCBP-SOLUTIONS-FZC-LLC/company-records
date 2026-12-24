@@ -285,6 +285,26 @@ x-tenant-id: {{tenant}}
 x-user-id: {{plain_user}}
 x-departments: {{dept}}:approver
 Idempotency-Key: {{newUuid}}
+{"expected_version_no": 3, "title": "Versions Scanning {{tag}}", "valid_until": "2100-01-01", "document_version_ids": ["00000000-0000-4000-8000-0000000e0001"]}
+HTTP 409
+[Asserts]
+jsonpath "$.errorCode" == "DOCUMENT_SCAN_PENDING"
+
+POST {{base_url}}/api/v1/library/items/{{item_id}}/versions
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+x-departments: {{dept}}:approver
+Idempotency-Key: {{newUuid}}
+{"expected_version_no": 3, "title": "Versions Infected {{tag}}", "valid_until": "2100-01-01", "document_version_ids": ["00000000-0000-4000-8000-0000000e0002"]}
+HTTP 422
+[Asserts]
+jsonpath "$.errorCode" == "DOCUMENT_REFERENCE_INVALID"
+
+POST {{base_url}}/api/v1/library/items/{{item_id}}/versions
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+x-departments: {{dept}}:approver
+Idempotency-Key: {{newUuid}}
 {"title": "Versions NoNumber {{tag}}", "valid_until": "2100-01-01"}
 HTTP 400
 [Asserts]

@@ -388,6 +388,7 @@ func TestVendorRoutesRenderTheErrorOfTheService(t *testing.T) {
 		"not archived":   {errcode.New(errcode.RecordNotArchived, ""), 409},
 		"a client":       {errcode.New(errcode.ClientReferenceInvalid, ""), 422},
 		"a document":     {errcode.New(errcode.DocumentReferenceInvalid, ""), 422},
+		"a pending scan": {errcode.New(errcode.DocumentScanPending, ""), 409},
 		"an unknown one": {fmt.Errorf("boom"), 500},
 	}
 	for name, c := range cases {

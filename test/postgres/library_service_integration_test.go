@@ -35,6 +35,7 @@ import (
 type libraryDocuments struct {
 	mu    sync.Mutex
 	calls [][]uuid.UUID
+	err   error
 }
 
 func (d *libraryDocuments) Check(_ context.Context, _ uuid.UUID, purpose string, ids []uuid.UUID) error {
@@ -44,7 +45,7 @@ func (d *libraryDocuments) Check(_ context.Context, _ uuid.UUID, purpose string,
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.calls = append(d.calls, ids)
-	return nil
+	return d.err
 }
 
 func (d *libraryDocuments) asked() [][]uuid.UUID {
@@ -275,6 +276,21 @@ func TestACreateRepeatedWithItsKeyAnswersTheSameVersionAndWritesOnce(t *testing.
 
 	_, err = f.svc.Create(f.ctx(f.tenant), approver, write.Key{Value: k.Value, Fingerprint: "another"}, d)
 	assert.Equal(t, "IDEMPOTENCY_KEY_REUSED", codeNameOf(t, err))
+}
+
+func TestADocumentStillBeingScannedWritesNothingAndFreesTheKey(t *testing.T) {
+	f := newLibraryFixture(t)
+	ctx, approver, k := f.ctx(f.tenant), f.approver(), *key("key-scan-0001", "fp-scan")
+	d := f.draft(func(d *libsvc.Draft) { d.Content.DocumentIDs = []uuid.UUID{newID()} })
+	f.docs.err = errcode.New(errcode.DocumentScanPending, "")
+
+	_, err := f.svc.Create(ctx, approver, k, d)
+
+	assert.Equal(t, "DOCUMENT_SCAN_PENDING", codeNameOf(t, err))
+	assert.Equal(t, libraryTally{}, libraryTallyOf(t, f.tenant))
+	f.docs.err = nil
+	_, err = f.svc.Create(ctx, approver, k, d)
+	require.NoError(t, err, "the same key runs once the scan has finished")
 }
 
 func TestAWriteThatFailsInsideItsTransactionLeavesNothingAndItsKeyIsFree(t *testing.T) {
