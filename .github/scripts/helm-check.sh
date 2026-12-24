@@ -123,6 +123,18 @@ for want in "restore-repair" RESTORE_POINT 2030-05-06T07:08:09Z DATABASE_URL_FIL
     FAILED=1
   fi
 done
+# On a first install Helm runs the pre-install hooks before it creates anything else, so what the migration Job needs is
+# a hook of a lower weight than the Job.
+for need in "ServiceAccount company-records-migrator" "NetworkPolicy company-records-migrate"; do
+  read -r kind name <<<"${need}"
+  object=$(document "${kind}" "${name}")
+  for want in '"helm.sh/hook": pre-install,pre-upgrade' '"helm.sh/hook-weight": "-5"'; do
+    if ! grep -qF -- "${want}" <<<"${object}"; then
+      echo "::error file=${BASE_VALUES},title=first install::the ${kind} ${name} of the migration Job is not a hook before it"
+      FAILED=1
+    fi
+  done
+done
 rehash_cronjob=$(document CronJob company-records-contact-rehash)
 if ! grep -q "suspend: false" <<<"${rehash_cronjob}"; then
   echo "::error file=${BASE_VALUES},title=contact re-hash::the contact re-hash CronJob must render unsuspended"
@@ -137,6 +149,23 @@ for want in OPENBAO_ADDR OPENBAO_CA_FILE TRANSIT_MOUNT TRANSIT_ERASURE_KEY_TEMPL
 done
 if grep -q "OPENBAO_CA_FILE" <<<"$(document CronJob company-records-idempotency-prune)"; then
   echo "::error file=${BASE_VALUES},title=job secrets::a CronJob that does not reach OpenBao mounts its CA"
+  FAILED=1
+fi
+# The restore runbook applies one template during a restore: the Job and its policy, and nothing that would start the API
+# or resume a CronJob.
+repair=$(helm template "${RELEASE_NAME}" "${CHART_DIR}" "${SHARED_SETS[@]}" --namespace "${NAMESPACE}" \
+  -f "${BASE_VALUES}" -f "${CHART_DIR}/values-prod.yaml" \
+  --set restoreRepair.enabled=true --set restoreRepair.restorePoint=2030-05-06T07:08:09Z \
+  --show-only templates/restore-repair-job.yaml)
+kinds=$(grep '^kind: ' <<<"${repair}" | sort | tr '\n' ' ')
+if [ "${kinds}" != "kind: Job kind: NetworkPolicy " ]; then
+  echo "::error file=${BASE_VALUES},title=restore repair::the runbook's command renders '${kinds}', not the Job and its NetworkPolicy"
+  FAILED=1
+fi
+probed=$(helm template "${RELEASE_NAME}" "${CHART_DIR}" "${SHARED_SETS[@]}" --namespace "${NAMESPACE}" \
+  -f "${BASE_VALUES}" -f "${CHART_DIR}/values-prod.yaml" --set encryption.probeTenantId=0197c000-0000-7000-8000-000000000001)
+if ! grep -q -A1 "name: ENCRYPTION_PROBE_TENANT_ID" <<<"${probed}"; then
+  echo "::error file=${BASE_VALUES},title=key probe::encryption.probeTenantId does not reach the workloads"
   FAILED=1
 fi
 plain=$(helm template "${RELEASE_NAME}" "${CHART_DIR}" "${SHARED_SETS[@]}" \

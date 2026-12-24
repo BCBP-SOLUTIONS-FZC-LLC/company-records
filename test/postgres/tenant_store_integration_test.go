@@ -169,22 +169,43 @@ func TestABatchTakesAtMostTheLimitAndTheNextTakesTheRest(t *testing.T) {
 	assert.Zero(t, n, "a table with nothing left deletes nothing")
 }
 
-func TestTheOutboxBatchesTakeOnlyTheTenantsUnpublishedRowsAndItsDeadLetters(t *testing.T) {
+// orderedEvent adds an unpublished event of an ordering key; a waiting one is due at infinity, as the library leaves it.
+func orderedEvent(t *testing.T, tenant uuid.UUID, key string, sequence int, waiting bool) uuid.UUID {
+	t.Helper()
+	id := newID()
+	_, err := admin(t).Exec(context.Background(), `INSERT INTO outbox_events (id, event_type, payload, tenant_id, ordering_key, ordering_seq, scheduled_at)
+		VALUES ($1, 'x', '{}', $2, $3, $4, CASE WHEN $5 THEN 'infinity'::timestamptz ELSE now() END)`, id, tenant.String(), key, sequence, waiting)
+	require.NoError(t, err)
+	return id
+}
+
+func TestTheOutboxPurgeTakesEveryUnpublishedEventOfTheTenantAndTheDeadLettersGoInBatches(t *testing.T) {
 	f := newTenantStoreFixture(t, 30*time.Second)
-	tenant := newID()
+	tenant, other := newID(), newID()
 	for range 3 {
 		tenantOutbox(t, tenant)
 	}
+	key := newID().String()
+	orderedEvent(t, tenant, key, 1, false)
+	orderedEvent(t, tenant, key, 2, true)
+	theirs, theirPublished, _ := tenantOutbox(t, other)
+	// Nothing of its key is ahead of it, so a promotion that reached past the tenant's keys would make it due.
+	theirWaiting := orderedEvent(t, other, newID().String(), 1, true)
 
-	first, err := f.batch(tenant, port.TableOutboxEvents, 2)
+	all, err := f.batch(tenant, port.TableOutboxEvents, 2)
 	require.NoError(t, err)
-	second, err := f.batch(tenant, port.TableOutboxEvents, 2)
+	again, err := f.batch(tenant, port.TableOutboxEvents, 2)
 	require.NoError(t, err)
 	dead, err := f.batch(tenant, port.TableDeadLetters, 2)
 	require.NoError(t, err)
+	rest, err := f.batch(tenant, port.TableDeadLetters, 2)
+	require.NoError(t, err)
 
-	assert.Equal(t, []int{2, 1, 2}, []int{first, second, dead})
+	assert.Equal(t, []int{5, 0, 2, 1}, []int{all, again, dead, rest})
+	assert.Zero(t, adminCount(t, `SELECT count(*) FROM outbox_events WHERE tenant_id = $1 AND published_at IS NULL`, tenant.String()))
 	assert.Equal(t, 3, adminCount(t, `SELECT count(*) FROM outbox_events WHERE tenant_id = $1 AND published_at IS NOT NULL`, tenant.String()))
+	assert.Equal(t, 2, adminCount(t, `SELECT count(*) FROM outbox_events WHERE id = ANY($1)`, []uuid.UUID{theirs, theirPublished}))
+	assert.Equal(t, 1, adminCount(t, `SELECT count(*) FROM outbox_events WHERE id = $1 AND scheduled_at = 'infinity'`, theirWaiting))
 }
 
 func TestTheClosureFailsWhenTheDatabaseRefusesAStepOfIt(t *testing.T) {

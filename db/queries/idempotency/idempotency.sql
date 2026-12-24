@@ -1,19 +1,25 @@
 -- Idempotency keys (LLD §3.8, §4.3). Row-level security supplies the tenant; every query still filters by it.
 
 -- name: InsertIdempotencyKey :one
--- A concurrent duplicate waits on the primary key, then inserts nothing and reads the committed row.
+-- A concurrent duplicate waits on the primary key, then inserts nothing and reads the committed row. A row past its
+-- expiry counts as absent (LLD §4.3) and is taken over whole. A live row is left as it is but locked, so it cannot go
+-- before the read that follows.
 INSERT INTO idempotency_key (tenant_id, idempotency_key, fingerprint, response_status, result_id, lease_until, expires_at)
 VALUES (
   sqlc.arg(tenant_id), sqlc.arg(idempotency_key), sqlc.arg(fingerprint), sqlc.narg(response_status), sqlc.narg(result_id),
   sqlc.narg(lease_until), sqlc.arg(expires_at)
 )
-ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+ON CONFLICT (tenant_id, idempotency_key) DO UPDATE SET
+  fingerprint = EXCLUDED.fingerprint, response_status = EXCLUDED.response_status, result_id = EXCLUDED.result_id,
+  lease_until = EXCLUDED.lease_until, expires_at = EXCLUDED.expires_at, created_at = now()
+WHERE idempotency_key.expires_at <= sqlc.arg(now)::timestamptz
 RETURNING idempotency_key;
 
 -- name: GetIdempotencyKey :one
 SELECT fingerprint, response_status, result_id, lease_until
 FROM idempotency_key
-WHERE tenant_id = sqlc.arg(tenant_id) AND idempotency_key = sqlc.arg(idempotency_key);
+WHERE tenant_id = sqlc.arg(tenant_id) AND idempotency_key = sqlc.arg(idempotency_key)
+  AND expires_at > sqlc.arg(now)::timestamptz;
 
 -- name: LockIdempotencyKey :one
 SELECT fingerprint, response_status, result_id, lease_until

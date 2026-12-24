@@ -43,7 +43,7 @@ func (s *Store) Find(ctx context.Context, tenantID uuid.UUID, key string) (*idem
 	if !ok {
 		return nil, postgres.ErrNoTx
 	}
-	r, err := sqlcgen.New(tx).GetIdempotencyKey(ctx, sqlcgen.GetIdempotencyKeyParams{TenantID: tenantID, IdempotencyKey: key})
+	r, err := sqlcgen.New(tx).GetIdempotencyKey(ctx, sqlcgen.GetIdempotencyKeyParams{TenantID: tenantID, IdempotencyKey: key, Now: s.clock.Now()})
 	return recordOf(row(r), err, "read")
 }
 
@@ -96,7 +96,8 @@ func (s *Store) insert(ctx context.Context, p sqlcgen.InsertIdempotencyKeyParams
 	if !ok {
 		return nil, postgres.ErrNoTx
 	}
-	p.ExpiresAt = s.clock.Now().Add(idempotency.TTL)
+	p.Now = s.clock.Now()
+	p.ExpiresAt = p.Now.Add(idempotency.TTL)
 	q := sqlcgen.New(tx)
 	if _, err := q.InsertIdempotencyKey(ctx, p); err == nil {
 		return nil, nil

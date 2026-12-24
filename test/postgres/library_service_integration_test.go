@@ -76,7 +76,7 @@ func newLibraryFixture(t *testing.T) *libraryFixture {
 	runner := write.NewRunner(postgres.NewTransactor(p, f.metrics), pgidem.NewStore(p, clock), clock)
 	f.svc = libsvc.New(libsvc.Deps{
 		Run: runner, Store: pglibrary.NewStore(p), Clients: pgclient.NewStore(p), Epoch: faultyEpoch{pgstate.NewStore(p), f.faults},
-		Outbox: faultyOutbox{postgres.NewOutbox(), f.faults}, Audit: faultyAudit{audittrail.New(enq), f.faults}, Crypto: &testCrypto{},
+		Outbox: faultyOutbox{postgres.NewOutbox(), f.faults}, Audit: faultyAudit{audittrail.New(enq, 0), f.faults}, Crypto: &testCrypto{},
 		Documents: f.docs, Departments: &testDepartments{}, Clock: clock,
 	})
 	return f
@@ -301,6 +301,49 @@ func TestAWriteThatFailsInsideItsTransactionLeavesNothingAndItsKeyIsFree(t *test
 			assert.False(t, res.Replayed)
 			assert.Equal(t, libraryTally{items: 1, versions: 1, events: 1, audits: 1, keys: 1}, libraryTallyOf(t, f.tenant))
 		})
+	}
+}
+
+func TestANewVersionOrRetirementThatFailsInsideItsTransactionKeepsTheItemAndItsKeyIsFree(t *testing.T) {
+	writes := map[string]func(f *libraryFixture, approver identity.Identity, k write.Key, id uuid.UUID) (libsvc.Result, error){
+		"a new version": func(f *libraryFixture, approver identity.Identity, k write.Key, id uuid.UUID) (libsvc.Result, error) {
+			return f.svc.NewVersion(f.ctx(f.tenant), approver, k, id, 1, f.draft().Content)
+		},
+		"a retirement": func(f *libraryFixture, approver identity.Identity, k write.Key, id uuid.UUID) (libsvc.Result, error) {
+			return f.svc.Retire(f.ctx(f.tenant), approver, k, id, 1)
+		},
+	}
+	steps := map[string]func(f *faults, err error){
+		"the outbox": func(f *faults, err error) { f.outbox = err },
+		"the audit":  func(f *faults, err error) { f.audit = err },
+		"the epoch":  func(f *faults, err error) { f.epoch = err },
+	}
+	for operation, do := range writes {
+		for step, set := range steps {
+			t.Run(operation+" "+step, func(t *testing.T) {
+				f := newLibraryFixture(t)
+				approver, k := f.approver(), *key("key-fail-0002", "fp-fail")
+				made := f.create(t)
+				before := libraryTallyOf(t, f.tenant)
+				boom := errors.New("boom")
+				set(f.faults, boom)
+
+				_, err := do(f, approver, k, made.Entry.Item.ID)
+
+				assert.ErrorIs(t, err, boom)
+				assert.Equal(t, before, libraryTallyOf(t, f.tenant), "no version, event, audit entry or key is left")
+				set(f.faults, nil)
+				now, err := f.svc.Get(f.ctx(f.tenant), approver, made.Entry.Item.ID)
+				require.NoError(t, err)
+				assert.Equal(t, 1, now.Entry.Item.CurrentVersionNo)
+				assert.False(t, now.Entry.Item.Retired)
+
+				res, err := do(f, approver, k, made.Entry.Item.ID)
+				require.NoError(t, err)
+				assert.False(t, res.Replayed)
+				assert.Equal(t, 2, res.Entry.Item.CurrentVersionNo)
+			})
+		}
 	}
 }
 

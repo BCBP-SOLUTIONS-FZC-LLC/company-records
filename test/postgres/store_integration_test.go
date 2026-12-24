@@ -114,6 +114,9 @@ func TestALeasedKeyIsTakenOverThenCompleted(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, existing)
 	})
+	var expires time.Time
+	require.NoError(t, admin(t).QueryRow(context.Background(), `SELECT expires_at FROM idempotency_key WHERE tenant_id = $1 AND idempotency_key = $2`, f.tenant, key).Scan(&expires))
+	assert.True(t, expires.Equal(f.now.Add(24*time.Hour)), "expires 24 h after the store's clock, got %s", expires)
 	f.in(t, func(ctx context.Context) {
 		rec, err := f.store.Lock(ctx, f.tenant, key)
 		require.NoError(t, err)
@@ -210,6 +213,82 @@ func TestARepeatWaitsForTheTransactionThatInsertsTheKey(t *testing.T) {
 	require.NoError(t, secondErr)
 	require.NotNil(t, existing, "the repeat waited on the primary key, then read the committed row")
 	assert.Equal(t, 201, existing.Result.Status)
+}
+
+func TestAKeyPastItsExpiryCountsAsAbsentAndIsTakenOver(t *testing.T) {
+	f := newStoreFixture(t)
+	yesterday := pgidem.NewStore(appPool(t), fixedClock{at: f.now.Add(-idempotency.TTL - time.Second)})
+	completed, leased := "key-"+newID().String(), "key-"+newID().String()
+	f.in(t, func(ctx context.Context) {
+		_, err := yesterday.InsertCompleted(ctx, f.tenant, completed, "old", idempotency.Result{Status: 201, ID: newID()})
+		require.NoError(t, err)
+		_, err = yesterday.InsertCompleted(ctx, f.tenant, leased, "old", idempotency.Result{Status: 201, ID: newID()})
+		require.NoError(t, err)
+	})
+
+	f.in(t, func(ctx context.Context) {
+		rec, err := f.store.Find(ctx, f.tenant, completed)
+		require.NoError(t, err)
+		assert.Nil(t, rec, "the prune has not removed it, and it no longer replays")
+
+		id := newID()
+		existing, err := f.store.InsertCompleted(ctx, f.tenant, completed, "new", idempotency.Result{Status: 200, ID: id})
+		require.NoError(t, err)
+		assert.Nil(t, existing)
+		rec, err = f.store.Find(ctx, f.tenant, completed)
+		require.NoError(t, err)
+		require.NotNil(t, rec)
+		assert.Equal(t, "new", rec.Fingerprint)
+		assert.Equal(t, &idempotency.Result{Status: 200, ID: id}, rec.Result)
+
+		lease := f.now.Add(idempotency.Lease)
+		existing, err = f.store.Lease(ctx, f.tenant, leased, "new", lease)
+		require.NoError(t, err)
+		assert.Nil(t, existing)
+		rec, err = f.store.Find(ctx, f.tenant, leased)
+		require.NoError(t, err)
+		require.NotNil(t, rec)
+		assert.Equal(t, "new", rec.Fingerprint)
+		assert.Nil(t, rec.Result, "nothing of the old row stays")
+		require.NotNil(t, rec.LeaseUntil)
+		assert.True(t, lease.Equal(*rec.LeaseUntil))
+	})
+}
+
+func TestAKeyDeletedWhileARepeatReadsItIsInsertedByTheRepeat(t *testing.T) {
+	f := newStoreFixture(t)
+	key := "key-" + newID().String()
+	f.in(t, func(ctx context.Context) {
+		_, err := f.store.Lease(ctx, f.tenant, key, "fp", f.now.Add(idempotency.Lease))
+		require.NoError(t, err)
+	})
+	// The holder locks the row first, so the repeat finds it there and then waits to read it; then the row goes.
+	holder := begin(t, "cr_app", f.tenant)
+	exec(t, holder, `SELECT 1 FROM idempotency_key WHERE idempotency_key = $1 FOR UPDATE`, key)
+
+	var existing, stored *idempotency.Record
+	var repeatErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		repeatErr = f.tr.RunInTenantTx(context.Background(), f.tenant, func(ctx context.Context) error {
+			var err error
+			if existing, err = f.store.Lease(ctx, f.tenant, key, "fp", f.now.Add(idempotency.Lease)); err != nil {
+				return err
+			}
+			stored, err = f.store.Find(ctx, f.tenant, key)
+			return err
+		})
+	}()
+	waitForBlockedBackend(t, "idempotency_key")
+	exec(t, holder, `DELETE FROM idempotency_key WHERE idempotency_key = $1`, key)
+	require.NoError(t, holder.Commit(context.Background()))
+	wg.Wait()
+
+	require.NoError(t, repeatErr)
+	assert.Nil(t, existing)
+	assert.NotNil(t, stored, "a repeat that is told it holds the key has a row for it")
 }
 
 func TestExpiredKeysAreClaimedAndDeletedPerTenant(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,15 +50,26 @@ type Deps struct {
 	Audit    port.AuditTrail
 	Crypto   port.Encrypter
 	Clock    port.Clock
+	// ClientPages and VendorPages read the whole register for a replayed erasure the lookup cannot answer.
+	ClientPages port.ClientPager
+	VendorPages port.VendorPager
 }
+
+// recordsPerPart is how many records one entry of a request lists. With the reference and the hashes of every key
+// version it stays well under the 8,192 bytes of metadata the audit library admits.
+const recordsPerPart = 50
+
+// replayPage is how many records one read of a replayed erasure lists.
+const replayPage = 100
 
 type Service struct {
 	d     Deps
+	page  int
 	newID func() uuid.UUID
 }
 
 func New(d Deps) *Service {
-	return &Service{d: d, newID: func() uuid.UUID { return uuid.Must(uuid.NewV7()) }}
+	return &Service{d: d, page: replayPage, newID: func() uuid.UUID { return uuid.Must(uuid.NewV7()) }}
 }
 
 // Request is a privacy request. Reference names no person.
@@ -91,20 +103,41 @@ func (s *Service) Erase(ctx context.Context, id identity.Identity, r Request) ([
 	if err != nil {
 		return nil, err
 	}
-	meta := s.metadata(r, refs)
-	meta["contact_hashes"] = hashes
-	if err := s.requested(ctx, id, ActionErasure, meta); err != nil {
+	// An empty lookup was not searched, and the entry still needs a hash: a restore can bring back a contact that was
+	// removed before this request, and its replay has only the entry (LLD §9.1 step 5).
+	if len(hashes) == 0 {
+		latest, err := s.d.Crypto.LatestKeyVersion(ctx, id.TenantID)
+		if err != nil {
+			return nil, err
+		}
+		hash, err := s.d.Crypto.Hash(ctx, id.TenantID, latest, contact.NormalizeEmail(r.Email))
+		if err != nil {
+			return nil, err
+		}
+		hashes = []string{hash}
+	}
+	if err := s.requested(ctx, id, ActionErasure, r, refs, map[string]any{"contact_hashes": hashes}); err != nil {
 		return nil, err
 	}
 	var erased []Ref
+	// A record that will never open is passed over, so that it does not keep the address on the others for good; the
+	// request still answers its failure.
+	var damaged error
 	for _, ref := range refs {
 		done, err := s.erase(ctx, id, ref, dropEmail(r.Email))
+		if errors.Is(err, port.ErrDamagedValue) {
+			damaged = err
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
 		if done {
 			erased = append(erased, Ref{Kind: ref.Kind, ID: ref.ID})
 		}
+	}
+	if damaged != nil {
+		return nil, damaged
 	}
 	return erased, nil
 }
@@ -120,22 +153,94 @@ func (s *Service) Reapply(ctx context.Context, tenantID uuid.UUID, hashes []stri
 	if err != nil {
 		return 0, err
 	}
-	refs, err := s.d.Finder.Find(ctx, tenantID, hashes)
-	if err != nil {
-		return 0, err
-	}
 	id := identity.Identity{TenantID: tenantID, System: true}
 	changed := 0
-	for _, ref := range refs {
+	var damaged error
+	err = s.recordsToReapply(ctx, tenantID, hashes, func(ref port.RecordRef) error {
 		done, err := s.erase(ctx, id, ref, drop)
-		if err != nil {
-			return changed, err
-		}
 		if done {
 			changed++
 		}
+		if errors.Is(err, port.ErrDamagedValue) {
+			damaged = err
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return changed, err
 	}
-	return changed, nil
+	return changed, damaged
+}
+
+// recordsToReapply passes each record that may hold a recorded address to fn. The restored lookup is read only when
+// every key version it holds is one the erasure recorded a hash under. Otherwise the key was rotated and the hashes
+// replaced between the restore point and the erasure, a restored row would match nothing, and every client and vendor
+// of the tenant is passed for its addresses to be compared (LLD §9.1 step 5, Appendix A S3-9).
+func (s *Service) recordsToReapply(ctx context.Context, tenantID uuid.UUID, hashes []string, fn func(port.RecordRef) error) error {
+	recorded, err := keyVersions(hashes)
+	if err != nil {
+		return err
+	}
+	held, err := s.d.Finder.KeyVersions(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(held, func(v int) bool { return !slices.Contains(recorded, v) }) {
+		return s.everyRecord(ctx, tenantID, fn)
+	}
+	refs, err := s.d.Finder.Find(ctx, tenantID, hashes)
+	if err != nil {
+		return err
+	}
+	for _, ref := range refs {
+		if err := fn(ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// everyRecord passes every client and then every vendor of the tenant to fn, a page at a time.
+func (s *Service) everyRecord(ctx context.Context, tenantID uuid.UUID, fn func(port.RecordRef) error) error {
+	clients := func(after *uuid.UUID) ([]uuid.UUID, error) {
+		page, err := s.d.ClientPages.ListAfter(ctx, tenantID, after, s.page)
+		ids := make([]uuid.UUID, len(page))
+		for i, c := range page {
+			ids[i] = c.ID
+		}
+		return ids, err
+	}
+	vendors := func(after *uuid.UUID) ([]uuid.UUID, error) {
+		page, err := s.d.VendorPages.ListAfter(ctx, tenantID, after, s.page)
+		ids := make([]uuid.UUID, len(page))
+		for i, v := range page {
+			ids[i] = v.ID
+		}
+		return ids, err
+	}
+	for _, kind := range []struct {
+		name string
+		page func(*uuid.UUID) ([]uuid.UUID, error)
+	}{{port.KindClient, clients}, {port.KindVendor, vendors}} {
+		var after *uuid.UUID
+		for {
+			ids, err := kind.page(after)
+			if err != nil {
+				return err
+			}
+			for _, rowID := range ids {
+				if err := fn(port.RecordRef{Kind: kind.name, ID: rowID}); err != nil {
+					return err
+				}
+			}
+			if len(ids) < s.page {
+				break
+			}
+			after = &ids[len(ids)-1]
+		}
+	}
+	return nil
 }
 
 // dropper removes from a record's contacts those an erasure names and says whether any went. It may call the key
@@ -153,15 +258,9 @@ func dropEmail(email string) dropper {
 // dropHashes names the contacts by the keyed hashes of an erasure the audit trail recorded: a contact goes when its
 // address hashes under the key version of a stored hash to that hash.
 func (s *Service) dropHashes(tenantID uuid.UUID, hashes []string) (dropper, error) {
-	versions := make([]int, 0, len(hashes))
-	for _, h := range hashes {
-		v, err := keyVersionOf(h)
-		if err != nil {
-			return nil, err
-		}
-		if !slices.Contains(versions, v) {
-			versions = append(versions, v)
-		}
+	versions, err := keyVersions(hashes)
+	if err != nil {
+		return nil, err
 	}
 	return func(ctx context.Context, list []contact.Contact) ([]contact.Contact, bool, error) {
 		kept := make([]contact.Contact, 0, len(list))
@@ -180,6 +279,21 @@ func (s *Service) dropHashes(tenantID uuid.UUID, hashes []string) (dropper, erro
 		}
 		return kept, len(kept) != len(list), nil
 	}, nil
+}
+
+// keyVersions are the key versions of the stored hashes, each once.
+func keyVersions(hashes []string) ([]int, error) {
+	versions := make([]int, 0, len(hashes))
+	for _, h := range hashes {
+		v, err := keyVersionOf(h)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(versions, v) {
+			versions = append(versions, v)
+		}
+	}
+	return versions, nil
 }
 
 // keyVersionOf reads the version of a hash written "v<n>:<digest>" (LLD §6.2 item 4).
@@ -203,7 +317,7 @@ func (s *Service) Access(ctx context.Context, id identity.Identity, r Request) (
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requested(ctx, id, ActionAccess, s.metadata(r, refs)); err != nil {
+	if err := s.requested(ctx, id, ActionAccess, r, refs, nil); err != nil {
 		return nil, err
 	}
 	var out []Found
@@ -227,27 +341,37 @@ func admit(id identity.Identity) error {
 	return nil
 }
 
-// metadata is what both requests say on the audit trail. It holds no address.
-func (s *Service) metadata(r Request, refs []port.RecordRef) map[string]any {
+// requested writes the entry of a request in a transaction of its own. It lists the records over as many parts as the
+// audit library's metadata limit needs, each with what both requests say and the members of extra, so any one part
+// serves a restore replay. It holds no address.
+func (s *Service) requested(ctx context.Context, id identity.Identity, action string, r Request, refs []port.RecordRef, extra map[string]any) error {
+	at := s.now()
 	records := make([]map[string]string, len(refs))
 	for i, ref := range refs {
 		records[i] = map[string]string{"record_kind": ref.Kind, "record_id": ref.ID.String()}
 	}
-	return map[string]any{"basis": r.Basis, "reference": r.Reference, "records": records}
-}
-
-// requested writes the entry of a request in a transaction of its own.
-func (s *Service) requested(ctx context.Context, id identity.Identity, action string, meta map[string]any) error {
-	at := s.now()
+	parts := max(1, (len(records)+recordsPerPart-1)/recordsPerPart)
 	_, _, err := s.d.Run.Local(ctx, id.TenantID, nil, func(ctx context.Context) (idempotency.Result, error) {
 		epoch, err := s.d.Epoch.Current(ctx)
 		if err != nil {
 			return idempotency.Result{}, err
 		}
-		return idempotency.Result{}, s.d.Audit.Record(ctx, port.AuditEntry{
-			TenantID: id.TenantID, Action: action, ActorID: id.UserID, TargetKind: "tenant", TargetID: id.TenantID.String(),
-			KeyParts: []string{s.newID().String(), strconv.FormatInt(epoch, 10)}, OccurredAt: at, Metadata: meta,
-		})
+		requestID := s.newID().String()
+		for part := 1; part <= parts; part++ {
+			meta := map[string]any{
+				"basis": r.Basis, "reference": r.Reference, "request_id": requestID, "part": part, "parts": parts,
+				"records": records[(part-1)*recordsPerPart : min(part*recordsPerPart, len(records))],
+			}
+			maps.Copy(meta, extra)
+			err := s.d.Audit.Record(ctx, port.AuditEntry{
+				TenantID: id.TenantID, Action: action, ActorID: id.UserID, TargetKind: "tenant", TargetID: id.TenantID.String(),
+				KeyParts: []string{requestID, strconv.FormatInt(epoch, 10), strconv.Itoa(part)}, OccurredAt: at, Metadata: meta,
+			})
+			if err != nil {
+				return idempotency.Result{}, err
+			}
+		}
+		return idempotency.Result{}, nil
 	})
 	return err
 }

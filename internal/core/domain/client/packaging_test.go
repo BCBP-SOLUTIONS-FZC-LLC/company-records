@@ -33,7 +33,7 @@ func TestParseRules(t *testing.T) {
 		path string
 	}{
 		{"an empty rule set", `{}`, ""},
-		{"a full rule set", `{"entries":[{"source":"deliverable:technical_proposal","folder":"Technical/Part 1","file_name":"{tender_reference}-{n}","format":"pdf_a"}],
+		{"a full rule set", `{"entries":[{"source":"deliverable:technical_proposal","folder":"Technical/Part 1","file_name":"{client_reference}-{n}","format":"pdf_a"}],
 			"max_file_bytes":1048576,"max_package_bytes":4294967296,"required_forms":[{"form_key":"form_a","title":"Form A","source":"document_role:compiled_offer"}]}`, ""},
 		{"a field outside the schema", `{"entries":[],"colour":"red"}`, "rules"},
 		{"a field outside the schema in an entry", `{"entries":[{"source":"deliverable:a","colour":"red"}]}`, "rules"},
@@ -51,6 +51,7 @@ func TestParseRules(t *testing.T) {
 		{"a folder level over 100 characters", `{"entries":[{"source":"deliverable:a","folder":"` + strings.Repeat("a", 101) + `"}]}`, "rules.entries[0].folder"},
 		{"a folder over 800 characters", `{"entries":[{"source":"deliverable:a","folder":"` + folder(100, 100) + `"}]}`, "rules.entries[0].folder"},
 		{"an unknown template token", `{"entries":[{"source":"deliverable:a","file_name":"{title}"}]}`, "rules.entries[0].file_name"},
+		{"a tender reference, which a Tender does not have", `{"entries":[{"source":"deliverable:a","file_name":"{tender_reference}-{n}"}]}`, "rules.entries[0].file_name"},
 		{"a slash in a template", `{"entries":[{"source":"deliverable:a","file_name":"{n}/x"}]}`, "rules.entries[0].file_name"},
 		{"an unmatched brace", `{"entries":[{"source":"deliverable:a","file_name":"{n"}]}`, "rules.entries[0].file_name"},
 		{"an over-long template", `{"entries":[{"source":"deliverable:a","file_name":"` + strings.Repeat("a", 151) + `"}]}`, "rules.entries[0].file_name"},

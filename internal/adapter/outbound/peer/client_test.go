@@ -22,6 +22,13 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port/mocks"
 )
 
+// timedMetrics is a mock that takes the timing of every call; the test states the counts it expects.
+func timedMetrics(t *testing.T) *mocks.MockMetrics {
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	return m
+}
+
 func TestCallHeaders(t *testing.T) {
 	tenant, user, dep := uuid.New(), uuid.New(), uuid.New()
 	var got http.Header
@@ -143,7 +150,7 @@ func TestUnmappedAnswersInternalErrorAndCountsTheCodeElseTheStatus(t *testing.T)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := mocks.NewMockMetrics(gomock.NewController(t))
+			m := timedMetrics(t)
 			m.EXPECT().PeerUnmapped("tender-acl", tt.code)
 
 			err := New("tender-acl", "http://127.0.0.1:1", nil, WithMetrics(m)).Unmapped(tt.se)
@@ -169,7 +176,7 @@ func TestUnauthorizedAnswerIsCountedOnceByTheClient(t *testing.T) {
 		_, _ = w.Write([]byte(`{"errorCode":"MISSING_IDENTITY_HEADERS"}`))
 	}))
 	defer srv.Close()
-	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m := timedMetrics(t)
 	m.EXPECT().PeerUnmapped("token", "MISSING_IDENTITY_HEADERS").Times(2)
 	c := New("token", srv.URL, nil, WithMetrics(m))
 
@@ -333,6 +340,78 @@ func TestRawAnswerCutShortIsRetriedLikeATransportFailure(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []byte("0123456789"), answer)
 	assert.Equal(t, int32(2), calls.Load())
+}
+
+func TestADecodedAnswerThatBreaksOffIsUnavailableAndRetried(t *testing.T) {
+	for name, breakOff := range map[string]func(http.ResponseWriter, *http.Request){
+		"cut short": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "20")
+			_, _ = w.Write([]byte(`{"a":`))
+		},
+		"timed out": func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"a":`))
+			_ = http.NewResponseController(w).Flush()
+			<-r.Context().Done()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				breakOff(w, r)
+			}))
+			defer srv.Close()
+			var out map[string]any
+
+			err := New("p", srv.URL, nil).Do(context.Background(), Call{Method: http.MethodGet, Path: "/", Timeout: time.Second, Retries: 1, Response: &out})
+
+			assert.ErrorIs(t, err, ErrUnavailable)
+			assert.ErrorContains(t, err, "read answer")
+			assert.Equal(t, int32(2), calls.Load())
+		})
+	}
+}
+
+type attempts struct {
+	nopMetrics
+	got []string
+}
+
+func (a *attempts) DependencyRequest(dependency, operation, outcome string, _ time.Duration) {
+	a.got = append(a.got, dependency+" "+operation+" "+outcome)
+}
+
+func TestEveryAttemptIsRecordedAndOnlyAnUnavailablePeerIsAnError(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/flaky":
+			if calls.Add(1) == 1 {
+				w.WriteHeader(http.StatusBadGateway)
+			}
+		case "/missing":
+			w.WriteHeader(http.StatusNotFound)
+		case "/same":
+			w.WriteHeader(http.StatusNotModified)
+		}
+	}))
+	defer srv.Close()
+	rec := &attempts{}
+	c := New("tender-service", srv.URL, nil, WithMetrics(rec))
+	call := func(path string) Call {
+		return Call{Method: http.MethodGet, Path: path, Operation: "op", Timeout: time.Second, Retries: 1}
+	}
+
+	require.NoError(t, c.Do(context.Background(), call("/flaky")))
+	require.Error(t, c.Do(context.Background(), call("/missing")))
+	require.ErrorIs(t, c.Do(context.Background(), call("/same")), ErrNotModified)
+	require.Error(t, New("tender-service", "http://127.0.0.1:1", nil, WithMetrics(rec)).Do(context.Background(), call("/x")))
+
+	assert.Equal(t, []string{
+		"tender-service op error", "tender-service op success",
+		"tender-service op success", "tender-service op success",
+		"tender-service op error", "tender-service op error",
+	}, rec.got, "a refusal and a 304 are answers from a peer that works")
 }
 
 func TestInvalidMethodBuildsNoRequest(t *testing.T) {

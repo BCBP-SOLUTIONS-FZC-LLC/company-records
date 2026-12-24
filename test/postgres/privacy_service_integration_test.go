@@ -65,14 +65,14 @@ func newPrivacyFixture(t *testing.T) *privacyFixture {
 	f := &privacyFixture{serviceFixture: base, keys: &hookedCrypto{testCrypto: &testCrypto{}}}
 	f.vendors = vendors.New(vendors.Deps{
 		Run: runner, Store: pgvendor.NewStore(pool), Trades: pgtrade.NewStore(pool), Contacts: pgcontact.NewStore(),
-		Epoch: pgstate.NewStore(pool), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq), Crypto: base.crypto,
+		Epoch: pgstate.NewStore(pool), Outbox: postgres.NewOutbox(), Audit: audittrail.New(enq, 0), Crypto: base.crypto,
 		Documents: &testDocuments{}, Departments: base.depts, Clock: clock,
 	})
 	f.privacy = privacy.New(privacy.Deps{
 		Run: runner, Finder: pgcontact.NewFinder(pool), Clients: pgclient.NewStore(pool), Vendors: pgvendor.NewStore(pool),
 		Contacts: faultyContacts{pgcontact.NewStore(), base.faults}, Epoch: faultyEpoch{pgstate.NewStore(pool), base.faults},
-		Outbox: faultyOutbox{postgres.NewOutbox(), base.faults}, Audit: faultyAudit{audittrail.New(enq), base.faults},
-		Crypto: f.keys, Clock: clock,
+		Outbox: faultyOutbox{postgres.NewOutbox(), base.faults}, Audit: faultyAudit{audittrail.New(enq, 0), base.faults},
+		Crypto: f.keys, Clock: clock, ClientPages: pgclient.NewStore(pool), VendorPages: pgvendor.NewStore(pool),
 	})
 	return f
 }
@@ -218,6 +218,27 @@ func TestAnErasureOfAnAddressNoRecordHoldsWritesOnlyTheRequestEntry(t *testing.T
 	assert.Equal(t, before.audits+1, after.audits)
 }
 
+func TestAnErasureOnAnEmptyLookupRecordsAHashThatAReplayRemovesARestoredContactBy(t *testing.T) {
+	f := newPrivacyFixture(t)
+
+	got, err := f.privacy.Erase(f.ctx(f.tenant), f.owner(f.tenant), f.request("Ann@Acme.example"))
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	hash := shaOf(1, "ann@acme.example")
+	entries := entriesOf(t, f.tenant, "privacy.contact_erasure")
+	require.Len(t, entries, 1)
+	require.Contains(t, entries[0], hash)
+
+	// A restore brings back a record that held the address before the request.
+	restored := f.create(t, "Acme", annBob).Client.ID
+	changed, err := f.privacy.Reapply(f.ctx(f.tenant), f.tenant, []string{hash})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, changed)
+	assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, restored))
+}
+
 func TestAnAccessRequestReadsTheMatchingContactsAndWritesOnlyItsEntry(t *testing.T) {
 	f := newPrivacyFixture(t)
 	c := f.create(t, "Acme", annBob).Client.ID
@@ -275,6 +296,44 @@ func TestARecordWriteThatFailsLeavesTheRecordAsItWasAndTheRequestEntryOnTheTrail
 	after := tallyOf(t, f.tenant)
 	assert.Equal(t, before.events, after.events)
 	assert.Equal(t, before.audits+1, after.audits, "the request entry stays, the record's own is rolled back")
+}
+
+func TestAFailedRecordWriteKeepsThatRecordAndLeavesTheOnesAlreadyErasedAndTheRequestEntry(t *testing.T) {
+	cases := map[string]func(f *faults, err error){
+		"the lookup write": func(f *faults, err error) { f.contacts = err },
+		"the event":        func(f *faults, err error) { f.outbox = err },
+		"the record entry": func(f *faults, err error) { f.audit = err },
+	}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newPrivacyFixture(t)
+			first := f.create(t, "Acme", annBob).Client.ID
+			second := f.vendor(t, f.tenant, "Beta", `[{"name":"Ann","email":"ann@acme.example"}]`)
+			_, _, sealedBefore, _ := vendorRowOf(t, second)
+			before := tallyOf(t, f.tenant)
+			boom := errors.New("boom")
+			set(f.faults, boom)
+			f.faults.only = second.String()
+
+			got, err := f.privacy.Erase(f.ctx(f.tenant), f.owner(f.tenant), f.request("ann@acme.example"))
+
+			require.ErrorIs(t, err, boom)
+			assert.Empty(t, got)
+			_, firstVersion, _ := rowOf(t, first)
+			assert.EqualValues(t, 2, firstVersion, "the record erased before the failure stays erased")
+			assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, first))
+			_, version, sealedAfter, _ := vendorRowOf(t, second)
+			assert.EqualValues(t, 1, version)
+			assert.Equal(t, sealedBefore, sealedAfter)
+			assert.Equal(t, []string{shaOf(1, "ann@acme.example")}, hashesOf(t, f.tenant, second))
+			after := tallyOf(t, f.tenant)
+			assert.Equal(t, before.events+1, after.events, "only the first record's event")
+			assert.Equal(t, before.audits+2, after.audits, "the request entry and the first record's entry")
+			assert.Len(t, entriesOf(t, f.tenant, "privacy.contact_erasure"), 1)
+			assert.Len(t, entriesOf(t, f.tenant, "client.contact_erased"), 1)
+			assert.Empty(t, entriesOf(t, f.tenant, "vendor.contact_erased"))
+		})
+	}
 }
 
 func TestARecordThatChangesBetweenItsReadAndItsLockIsReadAgainAndErased(t *testing.T) {
@@ -391,6 +450,39 @@ func TestAReappliedErasureOfAnotherTenantsHashChangesNothing(t *testing.T) {
 	assert.Zero(t, changed)
 	_, version, _ := rowOf(t, id)
 	assert.EqualValues(t, 1, version)
+}
+
+func TestAReappliedErasureReachesContactsRestoredUnderAnOlderKeyVersionThanItRecorded(t *testing.T) {
+	f := newPrivacyFixture(t)
+	withAnn := f.create(t, "Acme", annBob).Client.ID
+	onlyBob := f.create(t, "Bolt", bobOnly).Client.ID
+	vend := f.vendor(t, f.tenant, "Beta", `[{"name":"Ann","email":"ann@acme.example"}]`)
+
+	// The restored rows hold version 1; the erasure recorded after the restore point hashed at version 2.
+	changed, err := f.privacy.Reapply(f.ctx(f.tenant), f.tenant, []string{shaOf(2, "ann@acme.example")})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, changed)
+	assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, withAnn))
+	assert.Empty(t, hashesOf(t, f.tenant, vend))
+	_, bobVersion, _ := rowOf(t, onlyBob)
+	assert.EqualValues(t, 1, bobVersion)
+}
+
+func TestAReappliedErasureReachesEveryRecordWhenOnlySomeWereRehashedAtTheRestorePoint(t *testing.T) {
+	f := newPrivacyFixture(t)
+	behind := f.create(t, "Acme", annBob).Client.ID
+	rehashed := f.create(t, "Bolt", annOnly).Client.ID
+	_, err := admin(t).Exec(context.Background(), `UPDATE contact_lookup SET email_hmac = $2 WHERE client_id = $1`,
+		rehashed, shaOf(2, "ann@acme.example"))
+	require.NoError(t, err)
+
+	changed, err := f.privacy.Reapply(f.ctx(f.tenant), f.tenant, []string{shaOf(2, "ann@acme.example")})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, changed)
+	assert.Equal(t, []string{"Bob"}, f.contactsOf(t, f.tenant, behind))
+	assert.Empty(t, f.contactsOf(t, f.tenant, rehashed))
 }
 
 func TestAClosedTenantRefusesAnErasureAndChangesNoRecord(t *testing.T) {

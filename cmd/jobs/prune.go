@@ -34,14 +34,16 @@ func pruneIdempotency(ctx context.Context, store keyStore, tx tenantTx) (map[str
 	}
 	deleted := 0
 	for _, group := range claimed {
-		err := tx.RunInTenantTx(ctx, group.TenantID, func(ctx context.Context) error {
-			n, err := store.Delete(ctx, group.TenantID, group.Keys)
-			deleted += int(n)
+		// The function runs again after a deadlock, so the count is added only once the delete has committed.
+		var n int64
+		err := tx.RunInTenantTx(ctx, group.TenantID, func(ctx context.Context) (err error) {
+			n, err = store.Delete(ctx, group.TenantID, group.Keys)
 			return err
 		})
 		if err != nil {
 			return map[string]int{"deleted": deleted}, fmt.Errorf("delete expired keys of tenant %s: %w", group.TenantID, err)
 		}
+		deleted += int(n)
 	}
 	return map[string]int{"deleted": deleted}, nil
 }

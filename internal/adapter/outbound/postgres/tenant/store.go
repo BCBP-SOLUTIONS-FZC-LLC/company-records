@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/postgres/tenant/sqlcgen"
@@ -43,21 +44,10 @@ func (s *Store) Close(ctx context.Context, tenantID uuid.UUID, at time.Time) (bo
 	return n == 1, nil
 }
 
-// The outbox tables belong to platform-events, which has no purge of one tenant's rows. LLD §2.7 item 3 deletes the
-// tenant's unpublished events and its dead letters so that no further event is published for it; the exemption of this
-// file in .github/scripts/check-outbox-access.sh names that single use. A published event is kept: the relay has
-// delivered it and PrunePublished removes it.
-const (
-	deleteUnpublishedEvents = `DELETE FROM outbox_events
-WHERE id IN (SELECT e.id FROM outbox_events e WHERE e.tenant_id = $1 AND e.published_at IS NULL LIMIT $2)`
-	deleteDeadLetters = `DELETE FROM outbox_dead_letters
+// The library's discard of dead letters does not join the caller's transaction, so this is the service's own write to
+// an outbox table; the exemption in .github/scripts/check-outbox-access.sh names that single use (LLD §2.7 item 3).
+const deleteDeadLetters = `DELETE FROM outbox_dead_letters
 WHERE id IN (SELECT d.id FROM outbox_dead_letters d WHERE d.tenant_id = $1 LIMIT $2)`
-)
-
-func deleteOutbox(ctx context.Context, tx postgres.DBTX, statement string, tenantID uuid.UUID, limit int) (int64, error) {
-	tag, err := tx.Exec(ctx, statement, tenantID.String(), limit)
-	return tag.RowsAffected(), err //nolint:wrapcheck // the caller names the table
-}
 
 func (s *Store) DeleteBatch(ctx context.Context, tenantID uuid.UUID, table string, limit int) (int, error) {
 	tx, ok := postgres.TxFrom(ctx)
@@ -86,9 +76,12 @@ func (s *Store) DeleteBatch(ctx context.Context, tenantID uuid.UUID, table strin
 	case port.TableIdempotencyKeys:
 		n, err = q.DeleteIdempotencyKeysBatch(ctx, sqlcgen.DeleteIdempotencyKeysBatchParams{TenantID: tenantID, RowLimit: rows})
 	case port.TableOutboxEvents:
-		n, err = deleteOutbox(ctx, tx, deleteUnpublishedEvents, tenantID, limit)
+		// One statement whatever the limit: the library has no batched purge.
+		n, err = postgres.DeleteUnpublished(ctx, tenantID)
 	case port.TableDeadLetters:
-		n, err = deleteOutbox(ctx, tx, deleteDeadLetters, tenantID, limit)
+		var tag pgconn.CommandTag
+		tag, err = tx.Exec(ctx, deleteDeadLetters, tenantID.String(), limit)
+		n = tag.RowsAffected()
 	default:
 		return 0, fmt.Errorf("delete a batch of %q: not a table of the tenant deletion", table)
 	}

@@ -145,7 +145,7 @@ func TestTelemetryWhenTracingFailsToStartNamesTheStepAndBuildsNothing(t *testing
 	assert.Nil(t, flush)
 }
 
-func TestTelemetryWarnsOfAnEncryptionMetricThatIsAlreadyRegisteredAndGoesOn(t *testing.T) {
+func TestTelemetryBuiltTwiceSharesTheLibraryCollectorsWithoutAWarning(t *testing.T) {
 	log, err := newLogger("dev")
 	require.NoError(t, err)
 	_, first, err := Telemetry(telemetryConfig(), log)
@@ -158,7 +158,7 @@ func TestTelemetryWarnsOfAnEncryptionMetricThatIsAlreadyRegisteredAndGoesOn(t *t
 	require.NoError(t, err)
 	t.Cleanup(second)
 	assert.NotNil(t, m)
-	assert.Contains(t, rec.warned, "platform-encryption metric not registered")
+	assert.Empty(t, rec.warned)
 }
 
 func TestTelemetryRegistersTheEncryptionLibraryMetrics(t *testing.T) {
@@ -190,10 +190,22 @@ func TestTelemetryRegistersTheEncryptionLibraryMetrics(t *testing.T) {
 	families, err := gincommon.MetricsGatherer().Gather()
 	require.NoError(t, err)
 	var names []string
+	var dependencies []string
 	for _, f := range families {
 		names = append(names, f.GetName())
+		if f.GetName() != "platform_dependency_request_seconds" {
+			continue
+		}
+		for _, s := range f.GetMetric() {
+			for _, l := range s.GetLabel() {
+				if l.GetName() == "dependency" {
+					dependencies = append(dependencies, l.GetValue())
+				}
+			}
+		}
 	}
 	assert.Contains(t, names, "platform_encryption_operations_total", "a library call is counted once Telemetry registered its collectors")
+	assert.Contains(t, dependencies, "openbao", "the library's calls are on the shared request metric")
 }
 
 // TestStandard_LibrariesShareRegistryCollectors scrapes the registry that Telemetry builds, with every service

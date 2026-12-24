@@ -85,7 +85,7 @@ func (d *Documents) read(ctx context.Context, tenantID uuid.UUID, purpose string
 	var v tenantDocumentVersion
 	err := d.peer.Do(ctx, peer.Call{
 		Method: http.MethodGet, Path: fmt.Sprintf("/api/v1/internal/tenants/%s/document-versions/%s", tenantID, id),
-		Tenant: tenantID, Caller: peer.System, Timeout: d.timeout, Retries: 1, Response: &v,
+		Tenant: tenantID, Caller: peer.System, Timeout: d.timeout, Retries: 1, Operation: "document_version", Response: &v,
 	})
 	var se *peer.StatusError
 	switch {

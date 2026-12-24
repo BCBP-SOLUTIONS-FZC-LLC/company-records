@@ -251,8 +251,13 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cr_tenant_delete') THEN CREATE ROLE cr_tenant_delete NOSUPERUSER NOBYPASSRLS NOLOGIN; END IF;
 END $$;
 
--- The API reaches the deletion role only through SET LOCAL ROLE.
-GRANT cr_tenant_delete TO cr_app WITH INHERIT FALSE, SET TRUE;
+-- The API reaches the deletion role only through SET LOCAL ROLE. Where the platform's role setup made the roles it also
+-- made this membership, and the migration role may not grant it again (LLD §6.1).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE roleid = 'cr_tenant_delete'::regrole AND member = 'cr_app'::regrole) THEN
+    GRANT cr_tenant_delete TO cr_app WITH INHERIT FALSE, SET TRUE;
+  END IF;
+END $$;
 
 GRANT USAGE ON SCHEMA public TO cr_app, cr_relay, cr_audit_drainer, cr_job, cr_operator, cr_system, cr_tenant_delete;
 GRANT EXECUTE ON FUNCTION tenant_lock_key(uuid) TO cr_app, cr_job, cr_tenant_delete;
@@ -301,11 +306,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 
 REVOKE EXECUTE ON FUNCTION claim_expired_idempotency_keys(int), claim_hash_key_versions(uuid, int), claim_tenants(uuid, int) FROM PUBLIC;
+-- Granted while the migration role still owns the functions.
+GRANT EXECUTE ON FUNCTION claim_expired_idempotency_keys(int), claim_hash_key_versions(uuid, int) TO cr_job;
+GRANT EXECUTE ON FUNCTION claim_tenants(uuid, int) TO cr_app;
+-- A new owner needs CREATE on the schema, unless the migration role is a superuser; cr_system holds it only for this.
+GRANT CREATE ON SCHEMA public TO cr_system;
 ALTER FUNCTION claim_expired_idempotency_keys(int) OWNER TO cr_system;
 ALTER FUNCTION claim_hash_key_versions(uuid, int) OWNER TO cr_system;
 ALTER FUNCTION claim_tenants(uuid, int) OWNER TO cr_system;
-GRANT EXECUTE ON FUNCTION claim_expired_idempotency_keys(int), claim_hash_key_versions(uuid, int) TO cr_job;
-GRANT EXECUTE ON FUNCTION claim_tenants(uuid, int) TO cr_app;
+REVOKE CREATE ON SCHEMA public FROM cr_system;
 
 -- The library tables: the platform migrations ran first (LLD §3.7). cr_app enqueues into the outbox; the library's
 -- insert also names ordering_key and published_at of existing rows, so those two columns are readable and nothing else.
@@ -322,6 +331,8 @@ GRANT SELECT (ordering_key, published_at) ON outbox_events TO cr_app;
 GRANT SELECT, UPDATE, DELETE ON outbox_events, outbox_dead_letters TO cr_relay;
 GRANT INSERT ON outbox_dead_letters TO cr_relay;
 GRANT SELECT, DELETE ON outbox_events, outbox_dead_letters TO cr_tenant_delete;
+-- The library's purge of one tenant locks its unpublished rows and promotes the next of each ordering key.
+GRANT UPDATE (scheduled_at) ON outbox_events TO cr_tenant_delete;
 
 ALTER TABLE pending_audit_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pending_audit_entries FORCE ROW LEVEL SECURITY;

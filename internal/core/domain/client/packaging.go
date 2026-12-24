@@ -50,7 +50,7 @@ var (
 	sourceShape  = regexp.MustCompile(`^(deliverable|document_role):[a-z0-9_]{1,64}$`)
 	formKeyShape = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
 	tokenShape   = regexp.MustCompile(`\{[^{}]*\}`)
-	tokens       = []string{"{tender_reference}", "{client_reference}", "{source_title}", "{original_name}", "{n}"}
+	tokens       = []string{"{client_reference}", "{source_title}", "{original_name}", "{n}"}
 	formats      = []string{"", "original", "pdf", "pdf_a"}
 )
 
@@ -175,7 +175,7 @@ func templateProblem(t string) string {
 	}
 	for _, tok := range tokenShape.FindAllString(t, -1) {
 		if !slices.Contains(tokens, tok) {
-			return "holds the token " + tok + ", which is not one of the five"
+			return "holds the token " + tok + ", which is not one of the four"
 		}
 	}
 	literal := tokenShape.ReplaceAllString(t, "")

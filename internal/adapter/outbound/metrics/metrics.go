@@ -10,7 +10,6 @@ import (
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/push"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 )
@@ -26,6 +25,7 @@ type Metrics struct {
 	erasureKeyMissing                                                                     gincommon.Counter
 	staleTenants                                                                          *gincommon.GaugeVec
 	lastSuccess, interval, staleAfter                                                     *gincommon.GaugeVec
+	dependency                                                                            *gincommon.HistogramVec
 
 	// The label that carries a peer's values keeps the first maxLabelValues of them.
 	mu    sync.Mutex
@@ -43,6 +43,12 @@ func New(reg gincommon.Registerer) (*Metrics, error) {
 	var err error
 	m.securityEvents, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_security_events_total", "Security events by name.", "event"))
 	add(err)
+	// increase() over a series that first appears at 1 is 0, so the events of fixed names exist from the start.
+	if err == nil {
+		for _, event := range []string{"tenancy_violation", "caller_not_admitted", "fresh_auth_refused"} {
+			m.securityEvents.WithLabelValues(event)
+		}
+	}
 	m.peerUnmapped, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_peer_unmapped_errors_total", "Peer answers that no mapping covers.", "dependency", "code"))
 	add(err)
 	m.erasureKeyMissing, err = reuse(gincommon.NewCounter(reg, "tender_management_company_records_erasure_key_missing_total", "Decryptions that found the tenant's key absent."))
@@ -62,6 +68,8 @@ func New(reg gincommon.Registerer) (*Metrics, error) {
 	m.staleAfter, err = reuse(gincommon.NewGaugeVec(reg, "tender_management_company_records_job_stale_after_seconds", "The CronJob's staleness threshold."))
 	add(err)
 	m.jobItems, err = reuse(gincommon.NewCounterVec(reg, "tender_management_company_records_job_items_total", "Items a CronJob run handled, by result.", "result"))
+	add(err)
+	m.dependency, err = gincommon.NewSharedHistogramVec(reg, "platform_dependency_request_seconds")
 	add(err)
 	return m, errors.Join(errs...)
 }
@@ -107,6 +115,10 @@ func (m *Metrics) JobRun(_ string, r port.JobRun) {
 	}
 }
 
+func (m *Metrics) DependencyRequest(dependency, operation, outcome string, d time.Duration) {
+	m.dependency.WithLabelValues(dependency, operation, outcome).Observe(d.Seconds())
+}
+
 // capped keeps the first 50 values of a peer-supplied label and folds the rest into __other__.
 func (m *Metrics) capped(v string) string {
 	m.mu.Lock()
@@ -139,7 +151,7 @@ const pushJob = "company-records-jobs"
 // Push sends the registry's series to the Pushgateway, grouped by cronjob. POST semantics keep the series a failed
 // run does not set, so a last success survives it.
 func Push(ctx context.Context, url, cronjob string, g gincommon.Gatherer) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return push.New(url, pushJob).Grouping(LabelCronJob, cronjob).Gatherer(g).AddContext(ctx)
+	return gincommon.PushAddMetrics(ctx, gincommon.PushConfig{
+		URL: url, Job: pushJob, Grouping: map[string]string{LabelCronJob: cronjob}, Gatherer: g,
+	})
 }

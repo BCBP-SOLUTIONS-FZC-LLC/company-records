@@ -64,7 +64,7 @@ func TestVerbOfEveryAction(t *testing.T) {
 }
 
 func TestRecordNeedsATransaction(t *testing.T) {
-	err := New(nil).Record(context.Background(), port.AuditEntry{Action: "client.created"})
+	err := New(nil, 0).Record(context.Background(), port.AuditEntry{Action: "client.created"})
 
 	assert.ErrorIs(t, err, postgres.ErrNoTx)
 }

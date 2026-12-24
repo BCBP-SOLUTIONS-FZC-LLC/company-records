@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,8 @@ func (fixedClock) Now() time.Time { return now }
 type fakeCrypto struct {
 	order                                       *[]string
 	encryptErr, decryptErr, hashErr, versionErr error
+	// damaged is what a decrypt of a row's object answers.
+	damaged map[uuid.UUID]error
 }
 
 func (c *fakeCrypto) Encrypt(_ context.Context, tenantID uuid.UUID, table string, id uuid.UUID, plaintext []byte) (string, error) {
@@ -70,6 +73,9 @@ func (c *fakeCrypto) Decrypt(_ context.Context, tenantID uuid.UUID, items []port
 	*c.order = append(*c.order, "decrypt")
 	if c.decryptErr != nil {
 		return nil, c.decryptErr
+	}
+	if err := c.damaged[items[0].RowID]; err != nil {
+		return nil, err
 	}
 	out := make([][]byte, len(items))
 	for i, it := range items {
@@ -110,6 +116,8 @@ type fix struct {
 	svc      *Service
 	events   []port.Event
 	entries  []port.AuditEntry
+	cpages   *mocks.MockClientPager
+	vpages   *mocks.MockVendorPager
 
 	// What the next calls answer: the epoch read in order, the outbox, and the audit trail by action.
 	epochErrs []error
@@ -126,9 +134,11 @@ func newFix(t *testing.T) *fix {
 		outbox: mocks.NewMockOutbox(ctrl), audit: mocks.NewMockAuditTrail(ctrl), auditErrs: map[string]error{},
 	}
 	f.crypto = &fakeCrypto{order: &f.order}
+	f.cpages, f.vpages = mocks.NewMockClientPager(ctrl), mocks.NewMockVendorPager(ctrl)
 	f.svc = New(Deps{
 		Run: write.NewRunner(f.tx, mocks.NewMockIdempotencyStore(ctrl), fixedClock{}), Finder: f.finder, Clients: f.clients,
 		Vendors: f.vendors, Contacts: f.contacts, Epoch: f.epoch, Outbox: f.outbox, Audit: f.audit, Crypto: f.crypto, Clock: fixedClock{},
+		ClientPages: f.cpages, VendorPages: f.vpages,
 	})
 	f.svc.newID = func() uuid.UUID { return reqID }
 	f.tx.EXPECT().RunInTx(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error {
@@ -170,7 +180,7 @@ func (f *fix) mark(step string) { f.order = append(f.order, step) }
 
 // versions makes the lookup hold hashes under these key versions.
 func (f *fix) versions(v ...int) {
-	f.finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return(v, nil)
+	f.finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return(v, nil).MinTimes(1).MaxTimes(2)
 }
 
 // found makes the lookup name these records for the hashes of the address under each version.
@@ -301,7 +311,7 @@ func TestEraseRemovesTheContactFromTheClientAndKeepsTheRestOfTheRecord(t *testin
 	require.NoError(t, err)
 	assert.Equal(t, []Ref{{Kind: port.KindClient, ID: rowID}}, got)
 	assert.Equal(t, []string{
-		"hash", "hash",
+		"key-version", "hash", "hash",
 		"begin", "audit:privacy.contact_erasure", "end",
 		"decrypt", "encrypt", "key-version", "hash",
 		"begin", "lock", "update", "replace", "event", "audit:client.contact_erased", "end",
@@ -377,16 +387,16 @@ func TestEraseDropsTheObjectWhenTheLastContactOfAClientWithNothingElseGoes(t *te
 func TestEraseHashesTheAddressUnderEveryKeyVersionTheLookupHolds(t *testing.T) {
 	f := newFix(t)
 	f.versions(1, 12)
-	f.found([]string{hashOf(1, annAddress), hashOf(12, annAddress)})
+	f.found([]string{hashOf(1, annAddress), hashOf(3, annAddress), hashOf(12, annAddress)})
 
 	got, err := f.svc.Erase(context.Background(), tenantAdmin, asked)
 
 	require.NoError(t, err)
 	assert.Empty(t, got)
-	assert.Equal(t, []string{"hash", "hash", "begin", "audit:privacy.contact_erasure", "end"}, f.order)
+	assert.Equal(t, []string{"key-version", "hash", "hash", "hash", "begin", "audit:privacy.contact_erasure", "end"}, f.order)
 }
 
-func TestEraseOfAnAddressNoRecordHoldsStillWritesTheRequestEntryAndCallsNoKeyService(t *testing.T) {
+func TestEraseOnAnEmptyLookupStillRecordsTheHashUnderTheLatestKeyVersion(t *testing.T) {
 	f := newFix(t)
 	f.versions()
 
@@ -394,9 +404,10 @@ func TestEraseOfAnAddressNoRecordHoldsStillWritesTheRequestEntryAndCallsNoKeySer
 
 	require.NoError(t, err)
 	assert.Empty(t, got)
-	assert.Equal(t, []string{"begin", "audit:privacy.contact_erasure", "end"}, f.order)
+	assert.Equal(t, []string{"key-version", "hash", "begin", "audit:privacy.contact_erasure", "end"}, f.order)
 	require.Len(t, f.entries, 1)
-	assert.JSONEq(t, `{"basis":"data_subject_request","reference":"DSR-2030-1","records":[],"contact_hashes":[]}`, asJSON(t, f.entries[0].Metadata))
+	assert.JSONEq(t, `{"basis":"data_subject_request","reference":"DSR-2030-1","records":[],"contact_hashes":["`+hashOf(3, "ann@acme.example")+`"],
+		"request_id":"00000000-0000-7000-8000-0000000000c1","part":1,"parts":1}`, asJSON(t, f.entries[0].Metadata))
 }
 
 func TestEraseWritesOneRequestEntryWithTheBasisTheReferenceTheRecordsAndTheHashesAndNoAddress(t *testing.T) {
@@ -413,12 +424,60 @@ func TestEraseWritesOneRequestEntryWithTheBasisTheReferenceTheRecordsAndTheHashe
 	e := f.entries[0]
 	assert.Equal(t, port.AuditEntry{
 		TenantID: tenant, Action: "privacy.contact_erasure", ActorID: actor, TargetKind: "tenant", TargetID: tenant.String(),
-		KeyParts: []string{reqID.String(), "7"}, OccurredAt: stamp, Metadata: e.Metadata,
+		KeyParts: []string{reqID.String(), "7", "1"}, OccurredAt: stamp, Metadata: e.Metadata,
 	}, e)
 	assert.JSONEq(t, fmt.Sprintf(`{"basis":"data_subject_request","reference":"DSR-2030-1",
 		"records":[{"record_kind":"client","record_id":%q},{"record_kind":"vendor","record_id":%q}],
-		"contact_hashes":[%q,%q]}`, rowID, rowID, hashesOfAnn[0], hashesOfAnn[1]), asJSON(t, e.Metadata))
+		"contact_hashes":[%q,%q],"request_id":%q,"part":1,"parts":1}`, rowID, rowID, hashesOfAnn[0], hashesOfAnn[1], reqID), asJSON(t, e.Metadata))
 	assert.NotContains(t, strings.ToLower(asJSON(t, e)), annAddress)
+}
+
+func TestARequestEntryOfManyRecordsIsSplitIntoPartsThatEachStayUnderTheMetadataLimit(t *testing.T) {
+	f := newFix(t)
+	f.versions(1, 2, 3)
+	refs := make([]port.RecordRef, 120)
+	for i := range refs {
+		refs[i] = port.RecordRef{Kind: port.KindVendor, ID: uuid.UUID{1, byte(i)}}
+	}
+	hashes := []string{hashOf(1, annAddress), hashOf(2, annAddress), hashOf(3, annAddress)}
+	f.found(hashes, refs...)
+	f.vendors.EXPECT().Get(gomock.Any(), tenant, gomock.Any()).DoAndReturn(func(context.Context, uuid.UUID, uuid.UUID) (vendor.Vendor, error) {
+		f.mark("read")
+		return vendor.Vendor{}, nil
+	}).Times(len(refs))
+	long := asked
+	long.Reference = strings.Repeat("<", 100)
+
+	_, err := f.svc.Erase(context.Background(), tenantAdmin, long)
+
+	require.NoError(t, err)
+	require.Len(t, f.entries, 3)
+	assert.Equal(t, []string{"key-version", "hash", "hash", "hash", "begin", "audit:privacy.contact_erasure", "audit:privacy.contact_erasure",
+		"audit:privacy.contact_erasure", "end", "read"}, f.order[:10], "every part is written, in one transaction, before a record is read")
+	var listed []string
+	for i, e := range f.entries {
+		assert.Equal(t, []string{reqID.String(), "7", strconv.Itoa(i + 1)}, e.KeyParts)
+		var got struct {
+			Records []struct {
+				ID string `json:"record_id"`
+			} `json:"records"`
+			Hashes []string `json:"contact_hashes"`
+			Part   int      `json:"part"`
+			Parts  int      `json:"parts"`
+		}
+		raw := asJSON(t, e.Metadata)
+		require.NoError(t, json.Unmarshal([]byte(raw), &got))
+		assert.Less(t, len(raw), 8192, "the audit library's limit")
+		assert.Equal(t, hashes, got.Hashes, "every part carries the hashes a restore replay needs")
+		assert.Equal(t, []int{i + 1, 3}, []int{got.Part, got.Parts})
+		for _, r := range got.Records {
+			listed = append(listed, r.ID)
+		}
+	}
+	require.Len(t, listed, len(refs))
+	for i, ref := range refs {
+		assert.Equal(t, ref.ID.String(), listed[i])
+	}
 }
 
 func TestEraseLeavesARecordAloneWhoseObjectHoldsNoContactOfTheAddress(t *testing.T) {
@@ -649,6 +708,35 @@ func TestEraseReportsARecordThatCannotBeReadOpenedOrSealed(t *testing.T) {
 	}
 }
 
+func TestAKeyServiceFailureOnALaterRecordKeepsTheEarlierOneErasedAndLeavesTheRestUnread(t *testing.T) {
+	f := newFix(t)
+	second, third := uuid.MustParse("00000000-0000-7000-8000-0000000000b2"), uuid.MustParse("00000000-0000-7000-8000-0000000000b3")
+	f.versions(2, 3)
+	f.found(hashesOfAnn, port.RecordRef{Kind: port.KindClient, ID: rowID}, port.RecordRef{Kind: port.KindVendor, ID: second},
+		port.RecordRef{Kind: port.KindClient, ID: third})
+	lock, update, _ := f.erasable(port.KindClient)
+	lock(nil)
+	update(nil)
+	f.replaced(port.KindClient, rowID, []string{hashOf(3, "bob@acme.example")})
+	// The second record cannot be opened: the key service fails from its read on. No read of the third is expected.
+	f.vendors.EXPECT().Get(gomock.Any(), tenant, second).DoAndReturn(func(context.Context, uuid.UUID, uuid.UUID) (vendor.Vendor, error) {
+		f.crypto.decryptErr = errcode.New(errcode.EncryptionUnavailable, "")
+		row := vendorRow(ann, bob)
+		row.ID = second
+		return row, nil
+	})
+
+	got, err := f.svc.Erase(context.Background(), tenantAdmin, asked)
+
+	assert.Equal(t, "ENCRYPTION_UNAVAILABLE", codeOf(t, err))
+	assert.Empty(t, got)
+	require.Len(t, f.events, 1, "the first record's event is not taken back")
+	assert.Equal(t, rowID.String(), f.events[0].Subject)
+	require.Len(t, f.entries, 2)
+	assert.Equal(t, ActionErasure, f.entries[0].Action)
+	assert.Equal(t, "client.contact_erased", f.entries[1].Action)
+}
+
 func TestEraseReadsAVendorAgainWhenItChangedAfterItWasRead(t *testing.T) {
 	f := newFix(t)
 	f.versions(2, 3)
@@ -685,6 +773,7 @@ func TestEraseOfARecordOfAnUnknownKindIsAnInternalFault(t *testing.T) {
 
 func TestReapplyRemovesTheContactOfTheStoredHashesAsTheSystemAndWritesNoRequestEntry(t *testing.T) {
 	f := newFix(t)
+	f.versions(2, 3)
 	f.found(hashesOfAnn, port.RecordRef{Kind: port.KindClient, ID: rowID})
 	row := clientRow(ann, bob)
 	f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(row, nil)
@@ -714,6 +803,7 @@ func TestReapplyRemovesTheContactOfTheStoredHashesAsTheSystemAndWritesNoRequestE
 
 func TestReapplyRemovesTheContactFromAVendorToo(t *testing.T) {
 	f := newFix(t)
+	f.versions(3)
 	f.found(hashesOfAnn, port.RecordRef{Kind: port.KindVendor, ID: rowID})
 	row := vendorRow(ann)
 	f.vendors.EXPECT().Get(gomock.Any(), tenant, rowID).Return(row, nil)
@@ -733,6 +823,7 @@ func TestReapplyRemovesTheContactFromAVendorToo(t *testing.T) {
 func TestReapplyMatchesTheContactByTheKeyVersionOfEachStoredHash(t *testing.T) {
 	f := newFix(t)
 	only := []string{hashOf(2, annAddress)}
+	f.versions(2)
 	f.found(only, port.RecordRef{Kind: port.KindClient, ID: rowID})
 	row := clientRow(ann, bob)
 	f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(row, nil)
@@ -748,6 +839,7 @@ func TestReapplyMatchesTheContactByTheKeyVersionOfEachStoredHash(t *testing.T) {
 
 func TestReapplyOfARecordThatNoLongerHoldsTheContactChangesNothing(t *testing.T) {
 	f := newFix(t)
+	f.versions(2)
 	f.found(hashesOfAnn, port.RecordRef{Kind: port.KindClient, ID: rowID})
 	f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(clientRow(bob), nil)
 
@@ -761,6 +853,7 @@ func TestReapplyOfARecordThatNoLongerHoldsTheContactChangesNothing(t *testing.T)
 
 func TestReapplyOfAHashNoRecordHoldsChangesNothing(t *testing.T) {
 	f := newFix(t)
+	f.versions()
 	f.found(hashesOfAnn)
 
 	n, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
@@ -770,10 +863,155 @@ func TestReapplyOfAHashNoRecordHoldsChangesNothing(t *testing.T) {
 	assert.Empty(t, f.order)
 }
 
+func TestReapplyComparesEveryRecordWhenTheLookupHoldsAVersionWithoutARecordedHash(t *testing.T) {
+	f := newFix(t)
+	f.svc.page = 1
+	f.versions(1, 2)
+	other := uuid.MustParse("00000000-0000-7000-8000-0000000000b2")
+	gomock.InOrder(
+		f.cpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, 1).Return([]client.Client{{ID: rowID}}, nil),
+		f.cpages.EXPECT().ListAfter(gomock.Any(), tenant, &rowID, 1).Return(nil, nil),
+		f.vpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, 1).Return([]vendor.Vendor{{ID: other}}, nil),
+		f.vpages.EXPECT().ListAfter(gomock.Any(), tenant, &other, 1).Return(nil, nil),
+	)
+	row := clientRow(ann, bob)
+	f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(row, nil)
+	f.clients.EXPECT().Lock(gomock.Any(), tenant, rowID).Return(row, nil)
+	f.clients.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+	f.replaced(port.KindClient, rowID, []string{hashOf(3, "bob@acme.example")})
+	f.vendors.EXPECT().Get(gomock.Any(), tenant, other).Return(vendor.Vendor{ID: other, TenantID: tenant}, nil)
+
+	n, err := f.svc.Reapply(context.Background(), tenant, []string{hashOf(2, annAddress)})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+}
+
+var threeRows = []uuid.UUID{rowID, uuid.MustParse("00000000-0000-7000-8000-0000000000d2"), uuid.MustParse("00000000-0000-7000-8000-0000000000d3")}
+
+// threeClients makes the store hold three clients with the contact, and gives the ids of those written.
+func (f *fix) threeClients() *[]uuid.UUID {
+	written := &[]uuid.UUID{}
+	rows := map[uuid.UUID]client.Client{}
+	for _, id := range threeRows {
+		row := clientRow(ann, bob)
+		raw, _ := json.Marshal(client.Protected{Contacts: []contact.Contact{ann, bob}})
+		row.ID, row.Ciphertext = id, fmt.Sprintf("ct|%s|%s|%s", client.Table, id, raw)
+		rows[id] = row
+	}
+	get := func(_ context.Context, _ uuid.UUID, id uuid.UUID) (client.Client, error) { return rows[id], nil }
+	f.clients.EXPECT().Get(gomock.Any(), tenant, gomock.Any()).DoAndReturn(get).AnyTimes()
+	f.clients.EXPECT().Lock(gomock.Any(), tenant, gomock.Any()).DoAndReturn(get).AnyTimes()
+	f.clients.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, c client.Client) error {
+		*written = append(*written, c.ID)
+		return nil
+	}).AnyTimes()
+	f.contacts.EXPECT().Replace(gomock.Any(), tenant, port.KindClient, gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	return written
+}
+
+func TestARecordWithADamagedValueIsPassedOverAndReportedAtTheEnd(t *testing.T) {
+	refs := []port.RecordRef{{Kind: port.KindClient, ID: threeRows[0]}, {Kind: port.KindClient, ID: threeRows[1]}, {Kind: port.KindClient, ID: threeRows[2]}}
+	damaged := errcode.Wrap(errcode.EncryptionUnavailable, "", port.ErrDamagedValue)
+	down := errcode.New(errcode.EncryptionUnavailable, "")
+	runs := map[string]func(f *fix) error{
+		"an erasure": func(f *fix) error {
+			f.versions(2, 3)
+			f.found(hashesOfAnn, refs...)
+			_, err := f.svc.Erase(context.Background(), tenantAdmin, asked)
+			return err
+		},
+		"a replay by the lookup": func(f *fix) error {
+			f.versions(2, 3)
+			f.found(hashesOfAnn, refs...)
+			n, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+			assert.Equal(t, len(f.events), n, "what was erased is counted with the error")
+			return err
+		},
+		"a replay over every record": func(f *fix) error {
+			f.versions(1)
+			f.cpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, replayPage).
+				Return([]client.Client{{ID: threeRows[0]}, {ID: threeRows[1]}, {ID: threeRows[2]}}, nil)
+			f.vpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, replayPage).Return(nil, nil).MaxTimes(1)
+			_, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+			return err
+		},
+	}
+	for name, run := range runs {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t)
+			written := f.threeClients()
+			f.crypto.damaged = map[uuid.UUID]error{threeRows[1]: damaged}
+
+			err := run(f)
+
+			assert.ErrorIs(t, err, port.ErrDamagedValue)
+			assert.Equal(t, "ENCRYPTION_UNAVAILABLE", codeOf(t, err))
+			assert.Equal(t, []uuid.UUID{threeRows[0], threeRows[2]}, *written)
+		})
+		t.Run(name+" with the key store down", func(t *testing.T) {
+			f := newFix(t)
+			written := f.threeClients()
+			f.crypto.damaged = map[uuid.UUID]error{threeRows[0]: down}
+
+			err := run(f)
+
+			assert.ErrorIs(t, err, down)
+			assert.Empty(t, *written, "the run stops at the first record")
+		})
+	}
+}
+
+func TestEraseOnAnEmptyLookupWritesNoEntryWhenTheKeyStoreIsDown(t *testing.T) {
+	down := errcode.New(errcode.EncryptionUnavailable, "")
+	for name, arrange := range map[string]func(c *fakeCrypto){
+		"the latest key version": func(c *fakeCrypto) { c.versionErr = down },
+		"the hash":               func(c *fakeCrypto) { c.hashErr = down },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t)
+			f.versions()
+			arrange(f.crypto)
+
+			_, err := f.svc.Erase(context.Background(), tenantAdmin, asked)
+
+			assert.ErrorIs(t, err, down)
+			assert.Empty(t, f.entries)
+		})
+	}
+}
+
+func TestReapplyStopsWhenTheRegisterCannotBeRead(t *testing.T) {
+	boom := errors.New("down")
+	for name, arrange := range map[string]func(*fix){
+		"clients": func(f *fix) { f.cpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, replayPage).Return(nil, boom) },
+		"vendors": func(f *fix) {
+			f.cpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, replayPage).Return(nil, nil)
+			f.vpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, replayPage).Return(nil, boom)
+		},
+		"a record": func(f *fix) {
+			f.cpages.EXPECT().ListAfter(gomock.Any(), tenant, nil, replayPage).Return([]client.Client{{ID: rowID}}, nil)
+			f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(client.Client{}, boom)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t)
+			f.versions(1)
+			arrange(f)
+
+			n, err := f.svc.Reapply(context.Background(), tenant, hashesOfAnn)
+
+			assert.ErrorIs(t, err, boom)
+			assert.Zero(t, n)
+		})
+	}
+}
+
 type scopedKey struct{}
 
 func TestReapplyReadsTheRecordsUnderTheTenantItIsGiven(t *testing.T) {
 	f := newFix(t)
+	f.versions(2)
 	f.finder.EXPECT().Find(gomock.Any(), tenant, hashesOfAnn).DoAndReturn(func(ctx context.Context, _ uuid.UUID, _ []string) ([]port.RecordRef, error) {
 		assert.Equal(t, tenant, ctx.Value(scopedKey{}), "a job's context has no identity to scope the read (LLD §9.1 step 5)")
 		return nil, nil
@@ -810,13 +1048,19 @@ func TestReapplyRefusesAHashWithoutAKeyVersionBeforeItReadsAnything(t *testing.T
 func TestReapplyStopsWhenALookupOrAKeyServiceCallFails(t *testing.T) {
 	boom := errors.New("down")
 	for name, arrange := range map[string]func(*fix){
-		"lookup": func(f *fix) { f.finder.EXPECT().Find(gomock.Any(), tenant, hashesOfAnn).Return(nil, boom) },
+		"versions": func(f *fix) { f.finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return(nil, boom) },
+		"lookup": func(f *fix) {
+			f.versions(2)
+			f.finder.EXPECT().Find(gomock.Any(), tenant, hashesOfAnn).Return(nil, boom)
+		},
 		"hash": func(f *fix) {
+			f.versions(2)
 			f.found(hashesOfAnn, port.RecordRef{Kind: port.KindClient, ID: rowID})
 			f.clients.EXPECT().Get(gomock.Any(), tenant, rowID).Return(clientRow(ann), nil)
 			f.crypto.hashErr = boom
 		},
 		"record": func(f *fix) {
+			f.versions(2)
 			f.found(hashesOfAnn, port.RecordRef{Kind: port.KindVendor, ID: rowID})
 			f.vendors.EXPECT().Get(gomock.Any(), tenant, rowID).Return(vendor.Vendor{}, boom)
 		},
@@ -854,12 +1098,13 @@ func TestAccessGivesTheContactOfEachMatchingRecordWithItsNameAfterTheRequestEntr
 		{Ref: Ref{Kind: port.KindClient, ID: rowID}, Name: "Acme", Contact: ann},
 		{Ref: Ref{Kind: port.KindVendor, ID: rowID}, Name: "Beta", Contact: ann},
 	}, got)
-	assert.Equal(t, []string{"hash", "hash", "begin", "audit:privacy.contact_access", "end", "decrypt", "decrypt"}, f.order,
+	assert.Equal(t, []string{"key-version", "hash", "hash", "begin", "audit:privacy.contact_access", "end", "decrypt", "decrypt"}, f.order,
 		"the request is on the audit trail before any contact is read")
 	require.Len(t, f.entries, 1)
 	assert.Equal(t, "privacy.contact_access", f.entries[0].Action)
 	assert.JSONEq(t, fmt.Sprintf(`{"basis":"data_subject_request","reference":"DSR-2030-1",
-		"records":[{"record_kind":"client","record_id":%q},{"record_kind":"vendor","record_id":%q}]}`, rowID, rowID), asJSON(t, f.entries[0].Metadata))
+		"records":[{"record_kind":"client","record_id":%q},{"record_kind":"vendor","record_id":%q}],
+		"request_id":%q,"part":1,"parts":1}`, rowID, rowID, reqID), asJSON(t, f.entries[0].Metadata))
 	assert.NotContains(t, strings.ToLower(asJSON(t, f.entries[0])), annAddress)
 }
 

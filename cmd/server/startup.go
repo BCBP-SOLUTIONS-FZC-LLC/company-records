@@ -47,6 +47,6 @@ const peerProbeTimeout = time.Second
 // peerProbe asks a peer's liveness path. The answer is reported by /readyz and never gates it (LLD §8.1 item 1).
 func peerProbe(p *peer.Client) func(context.Context) error {
 	return func(ctx context.Context) error {
-		return p.Do(ctx, peer.Call{Method: http.MethodGet, Path: "/healthz", Caller: peer.Workload, Timeout: peerProbeTimeout})
+		return p.Do(ctx, peer.Call{Method: http.MethodGet, Path: "/healthz", Caller: peer.Workload, Timeout: peerProbeTimeout, Operation: "health_probe"})
 	}
 }

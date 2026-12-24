@@ -128,6 +128,12 @@ func TestASharedLockReadsTheClientAndMakesAnArchiveWaitForTheTransaction(t *test
 		got, err := f.store.LockShared(ctx, f.tenant, c.ID)
 		require.NoError(t, err)
 		assert.Equal(t, c, got)
+		// A second transaction on its own connection: the pool's lock timeout would end a wait.
+		require.NoError(t, f.in(t, f.tenant, func(ctx context.Context) error {
+			other, err := f.store.LockShared(ctx, f.tenant, c.ID)
+			assert.Equal(t, c, other)
+			return err
+		}), "a shared lock does not exclude another reader")
 		go func() {
 			next := c
 			next.ArchivedAt, next.RecordVersion = &vendorStamp, c.RecordVersion+1

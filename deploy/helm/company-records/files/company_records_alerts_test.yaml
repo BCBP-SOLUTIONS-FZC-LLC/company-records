@@ -202,6 +202,58 @@ tests:
       exp_annotations:
         summary: The Catalog no longer knows the department code TENDER_BD
         runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#catalog-code
+# A code or a dependency is a label the service learns from a peer, so its series first appears already counting.
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_catalog_code_missing_total{domain="tender_management", service="company-records", environment="prod", code="TENDER_BD"}
+    values: _ _ 1 1 1
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsCatalogCodeMissing
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        code: TENDER_BD
+        severity: ticket
+      exp_annotations:
+        summary: The Catalog no longer knows the department code TENDER_BD
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#catalog-code
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_catalog_code_missing_total{domain="tender_management", service="company-records", environment="prod", code="TENDER_BD"}
+    values: 1x40
+  alert_rule_test:
+  - eval_time: 35m
+    alertname: CompanyRecordsCatalogCodeMissing
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_peer_unmapped_errors_total{domain="tender_management", service="company-records", environment="prod", dependency="tender-service", code="403"}
+    values: _ _ 1 1 1
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CompanyRecordsPeerIdentityRefused
+    exp_alerts:
+    - exp_labels:
+        domain: tender_management
+        service: company-records
+        environment: prod
+        dependency: tender-service
+        code: '403'
+        severity: page
+      exp_annotations:
+        summary: tender-service answered 403; the service may be sending the wrong identity
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#peer-identity
+- interval: 1m
+  input_series:
+  - series: tender_management_company_records_peer_unmapped_errors_total{domain="tender_management", service="company-records", environment="prod", dependency="tender-service", code="403"}
+    values: 1x20
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: CompanyRecordsPeerIdentityRefused
+    exp_alerts: []
 - interval: 1m
   input_series:
   - series: platform_audit_oldest_pending_age_seconds{domain="tender_management", service="company-records", environment="prod"}
@@ -243,7 +295,10 @@ tests:
     exp_alerts: []
 - interval: 1m
   input_series:
-  - series: kube_pod_container_status_restarts_total{namespace="tender-app", pod="company-records-abc", container="company-records"}
+  - series: kube_pod_container_status_restarts_total{namespace="tender-app", pod="company-records-abc", container="api"}
+    values: 0+1x40
+  # Another service of the namespace names its container api too.
+  - series: kube_pod_container_status_restarts_total{namespace="tender-app", pod="tender-service-abc", container="api"}
     values: 0+1x40
   alert_rule_test:
   - eval_time: 35m
@@ -255,6 +310,21 @@ tests:
         severity: ticket
       exp_annotations:
         summary: The Company Records pod company-records-abc restarted more than 3 times in 30 minutes
+        runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#pod-restarting
+- interval: 1m
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="tender-app", pod="company-records-contact-rehash-1-x", container="jobs"}
+    values: 0+1x40
+  alert_rule_test:
+  - eval_time: 35m
+    alertname: CompanyRecordsPodRestarting
+    exp_alerts:
+    - exp_labels:
+        namespace: tender-app
+        pod: company-records-contact-rehash-1-x
+        severity: ticket
+      exp_annotations:
+        summary: The Company Records pod company-records-contact-rehash-1-x restarted more than 3 times in 30 minutes
         runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/blob/main/docs/runbooks.md#pod-restarting
 - interval: 1m
   input_series:

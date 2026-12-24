@@ -4,9 +4,11 @@ package postgres_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit/pkg/audit"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit/pkg/auditoutbox"
 	auditconfig "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-audit/pkg/config"
 	"github.com/stretchr/testify/assert"
@@ -29,7 +31,7 @@ func TestAnAuditEntryCommitsWithTheChangeAndRepeatsWriteOnce(t *testing.T) {
 	cfg := auditConfig(t)
 	enq, err := audittrail.NewEnqueuer(cfg, nopLog{})
 	require.NoError(t, err)
-	trail := audittrail.New(enq)
+	trail := audittrail.New(enq, 0)
 	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
 	tenant, actor, record := newID(), newID(), newID()
 	at := time.Date(2030, 5, 6, 7, 8, 9, 0, time.UTC)
@@ -57,7 +59,7 @@ func TestAnAuditEntryCommitsWithTheChangeAndRepeatsWriteOnce(t *testing.T) {
 func TestAnAuditEntryReportsAnUnreadableMetadataAndADatabaseFailure(t *testing.T) {
 	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
 	require.NoError(t, err)
-	trail := audittrail.New(enq)
+	trail := audittrail.New(enq, 0)
 	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
 	tenant := newID()
 	entry := port.AuditEntry{TenantID: tenant, Action: "trade.created", ActorID: newID(), OccurredAt: time.Now(), KeyParts: []string{"t", "1", "1"}}
@@ -75,6 +77,43 @@ func TestAnAuditEntryReportsAnUnreadableMetadataAndADatabaseFailure(t *testing.T
 	require.ErrorIs(t, err, assert.AnError)
 }
 
+func TestAnAuditEntryOverTheMetadataLimitFailsTheChangeAndWritesNothing(t *testing.T) {
+	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
+	require.NoError(t, err)
+	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
+	tenant := newID()
+
+	err = tr.RunInTenantTx(context.Background(), tenant, func(ctx context.Context) error {
+		return audittrail.New(enq, 0).Record(ctx, port.AuditEntry{
+			TenantID: tenant, Action: "privacy.contact_erasure", ActorID: newID(), OccurredAt: time.Now(),
+			KeyParts: []string{"request", "1"}, Metadata: map[string]any{"records": strings.Repeat("r", 8192)},
+		})
+	})
+
+	require.ErrorIs(t, err, audit.ErrInvalidEntry)
+	var n int
+	require.NoError(t, admin(t).QueryRow(context.Background(), `SELECT count(*) FROM pending_audit_entries WHERE tenant_id = $1`, tenant).Scan(&n))
+	assert.Zero(t, n)
+}
+
+func TestTheTrailChecksAnEntryAgainstTheMetadataLimitItIsGiven(t *testing.T) {
+	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
+	require.NoError(t, err)
+	tr := postgres.NewTransactor(appPool(t), port.NopMetrics{})
+	tenant := newID()
+	record := func(limit int) error {
+		return tr.RunInTenantTx(context.Background(), tenant, func(ctx context.Context) error {
+			return audittrail.New(enq, limit).Record(ctx, port.AuditEntry{
+				TenantID: tenant, Action: "privacy.contact_erasure", ActorID: newID(), OccurredAt: time.Now(),
+				KeyParts: []string{"request", "1"}, Metadata: map[string]any{"records": strings.Repeat("r", 200)},
+			})
+		})
+	}
+
+	require.ErrorIs(t, record(100), audit.ErrInvalidEntry)
+	require.NoError(t, record(0), "the same entry is within the library's default")
+}
+
 func TestAnAuditEntryOfARolledBackChangeIsNotWritten(t *testing.T) {
 	enq, err := audittrail.NewEnqueuer(auditConfig(t), nopLog{})
 	require.NoError(t, err)
@@ -82,7 +121,7 @@ func TestAnAuditEntryOfARolledBackChangeIsNotWritten(t *testing.T) {
 	tenant := newID()
 
 	err = tr.RunInTenantTx(context.Background(), tenant, func(ctx context.Context) error {
-		if err := audittrail.New(enq).Record(ctx, port.AuditEntry{TenantID: tenant, Action: "trade.created", ActorID: newID(), OccurredAt: time.Now(), KeyParts: []string{"t", "1", "1"}}); err != nil {
+		if err := audittrail.New(enq, 0).Record(ctx, port.AuditEntry{TenantID: tenant, Action: "trade.created", ActorID: newID(), OccurredAt: time.Now(), KeyParts: []string{"t", "1", "1"}}); err != nil {
 			return err
 		}
 		return assert.AnError

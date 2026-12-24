@@ -18,6 +18,8 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/client"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/errcode"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/identity"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/trade"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/domain/vendor"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/clients"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/service/write"
 )
@@ -509,11 +511,47 @@ func TestListReadsItsQueryAndPagesByCursor(t *testing.T) {
 	assert.NotContains(t, items[0], "contacts", "a list carries no contacts")
 	cursor, _ := got.body["next_cursor"].(string)
 	require.NotEmpty(t, cursor)
-	assert.LessOrEqual(t, len(cursor), 512)
+	assert.LessOrEqual(t, len(cursor), 1668)
 
 	clientCall(r, "GET", "/api/v1/clients?name_prefix=Ac&kind=consultant&include_archived=true&limit=7&cursor="+cursor, "")
 
 	assert.Equal(t, client.ListQuery{Prefix: "Ac", Kind: "consultant", IncludeArchived: true, Limit: 7, After: &next}, svc.query)
+}
+
+func TestListAcceptsTheCursorOfTheLongestNameItCanEndAt(t *testing.T) {
+	// JSON writes each of these in six bytes or less: the most a character of a name takes in a cursor.
+	for name, r := range map[string]string{"arabic": "م", "emoji": "\U0001F3D7", "escaped": "<", "line separator": "\u2028"} {
+		t.Run(name, func(t *testing.T) {
+			next := client.Position{NameKey: strings.Repeat(r, 200), ID: clientRow}
+			svc := &fakeClients{page: clients.Page{Items: []client.Client{clientRowOf()}, Next: &next}}
+			engine := clientEngine(svc)
+			cursor, _ := clientCall(engine, "GET", "/api/v1/clients", "").body["next_cursor"].(string)
+			require.NotEmpty(t, cursor)
+
+			got := clientCall(engine, "GET", "/api/v1/clients?cursor="+cursor, "")
+
+			assert.Equal(t, 200, got.status)
+			assert.Equal(t, &next, svc.query.After)
+		})
+	}
+}
+
+// The client, vendor and trade lists read their cursor through one function.
+func TestACursorNameKeyThatIsNotTextIsNoCursor(t *testing.T) {
+	encode := func(nameKey string) string {
+		return base64.RawURLEncoding.EncodeToString([]byte(`{"k":"` + nameKey + `","i":"` + clientRow.String() + `"}`))
+	}
+	decode := map[string]func(string) bool{
+		"client": func(s string) bool { _, ok := decodeCursor[client.Position](s); return ok },
+		"vendor": func(s string) bool { _, ok := decodeCursor[vendor.Position](s); return ok },
+		"trade":  func(s string) bool { _, ok := decodeCursor[trade.Position](s); return ok },
+	}
+	for list, accepts := range decode {
+		assert.False(t, accepts(encode(`a\u0000`)), "%s: a NUL", list)
+		assert.False(t, accepts(encode("a\xff")), "%s: not UTF-8", list)
+		assert.True(t, accepts(encode(`a\tb\nc`)), "%s: a tab and a line break, as a stored name can hold", list)
+		assert.True(t, accepts(encode("\ufffd")), "%s: the replacement character is text", list)
+	}
 }
 
 func TestListLastPageHasNoCursorAndAnEmptyPageIsAnEmptyList(t *testing.T) {
@@ -545,7 +583,7 @@ func TestListRefusals(t *testing.T) {
 		{"a cursor with no id", "cursor=" + cursor(`{"k":"a"}`), "INVALID_CURSOR", ""},
 		{"a cursor with an id that is no UUID", "cursor=" + cursor(`{"k":"a","i":"x"}`), "INVALID_CURSOR", ""},
 		{"a cursor of another shape", "cursor=" + cursor(`{"k":"a","i":"`+clientRow.String()+`","x":1}`), "INVALID_CURSOR", ""},
-		{"a cursor over 512 characters", "cursor=" + bodyOf(513, "a"), "INVALID_CURSOR", ""},
+		{"a cursor over 1668 characters", "cursor=" + bodyOf(1669, "a"), "INVALID_CURSOR", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

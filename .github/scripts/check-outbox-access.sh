@@ -10,8 +10,8 @@
 # describes the mechanism does not trip the check. A literal that INSERTs INTO, UPDATEs, DELETEs FROM or
 # TRUNCATEs an outbox table is a violation.
 #
-# Scope: cmd/ and internal/ production Go files (the sqlcgen packages and the port mocks excluded, and the one file
-# named in EXEMPT below) and db/queries/. Migrations are not scanned: they may add this service's own indexes and row-level
+# Scope: cmd/ and internal/ production Go files (the sqlcgen packages and the port mocks excluded, and the one
+# statement named in EXEMPT below) and db/queries/. Migrations are not scanned: they may add this service's own indexes and row-level
 # security policies on the library-owned tables, which is DDL and not a data write.
 set -euo pipefail
 
@@ -26,18 +26,20 @@ WRITE_RE = re.compile(
 BACKTICK_RE = re.compile(r'`([^`]*)`', re.DOTALL)
 violations = []
 
-# The tenant deletion store deletes one departed tenant's unpublished events and dead letters (LLD §2.7 item 3, §9.2).
-# The library has no purge of one tenant's rows, and a published event stays for PrunePublished. No other file is exempt.
-EXEMPT = {"internal/adapter/outbound/postgres/tenant/store.go"}
+# The tenant deletion store deletes one departed tenant's dead letters (LLD §2.7 item 3, §9.2): the library's discard
+# does not join the caller's transaction. Its unpublished events go through the library. Any other write, in that file
+# too, is a violation.
+EXEMPT = {("internal/adapter/outbound/postgres/tenant/store.go", "delete from outbox_dead_letters")}
 
 for root in ("cmd", "internal"):
     for path in sorted(Path(root).rglob("*.go")):
         posix = path.as_posix()
-        if posix.endswith("_test.go") or "/sqlcgen/" in posix or "/mocks/" in posix or posix in EXEMPT:
+        if posix.endswith("_test.go") or "/sqlcgen/" in posix or "/mocks/" in posix:
             continue
         text = path.read_text(encoding="utf-8")
         for m in BACKTICK_RE.finditer(text):
-            if WRITE_RE.search(m.group(1)):
+            writes = {" ".join(w.group(0).lower().split()) for w in WRITE_RE.finditer(m.group(1))}
+            if any((posix, w) not in EXEMPT for w in writes):
                 violations.append(f"{posix}:{text.count(chr(10), 0, m.start()) + 1}")
 
 for path in sorted(Path("db/queries").rglob("*.sql")):

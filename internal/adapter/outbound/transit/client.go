@@ -6,6 +6,7 @@ package transit
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -155,6 +156,9 @@ func answer(err error) error {
 	}
 	if kind == encerr.Config {
 		return errcode.Wrap(errcode.InternalError, "", err)
+	}
+	if kind == encerr.ContextMismatch || kind == encerr.Tampered {
+		err = fmt.Errorf("%w: %w", port.ErrDamagedValue, err)
 	}
 	return errcode.Wrap(errcode.EncryptionUnavailable, "", err)
 }

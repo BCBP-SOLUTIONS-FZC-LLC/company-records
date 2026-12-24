@@ -1,6 +1,8 @@
 package change
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"testing"
 	"time"
 
@@ -18,6 +20,20 @@ func TestNoteKeepsOnlyAChangedFieldWithTheHashOfItsValue(t *testing.T) {
 	assert.Equal(t, map[string]string{"name": Hash("Acme")}, c.Hashes)
 	assert.Len(t, Hash("Acme"), 64)
 	assert.NotEqual(t, Hash("Acme"), Hash("acme"))
+}
+
+func TestHashOfAMapReadsItsKeysInSortedOrder(t *testing.T) {
+	forward, backward := map[string]string{}, map[string]string{}
+	keys := []string{"a", "b", "c", "d"}
+	for i, k := range keys {
+		forward[k] = k
+		last := keys[len(keys)-1-i]
+		backward[last] = last
+	}
+	sorted := sha256.Sum256([]byte(`{"a":"a","b":"b","c":"c","d":"d"}`))
+
+	assert.Equal(t, hex.EncodeToString(sorted[:]), Hash(forward))
+	assert.Equal(t, Hash(forward), Hash(backward))
 }
 
 func TestMetadataCopiesTheFieldsSoALaterNoteDoesNotChangeIt(t *testing.T) {

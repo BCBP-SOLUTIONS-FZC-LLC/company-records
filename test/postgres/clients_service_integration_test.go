@@ -127,7 +127,11 @@ func (p *pausedFirst) hold() {
 type faults struct {
 	outbox, audit, contacts, epoch error
 	pause                          *pausedFirst
+	// only limits the outbox, audit and contacts faults to the writes of one record; empty means every write.
+	only string
 }
+
+func (f *faults) hits(record string) bool { return f.only == "" || f.only == record }
 
 type faultyOutbox struct {
 	port.Outbox
@@ -138,7 +142,7 @@ func (o faultyOutbox) Enqueue(ctx context.Context, evs ...port.Event) error {
 	if o.f.pause != nil {
 		o.f.pause.hold()
 	}
-	if o.f.outbox != nil {
+	if o.f.outbox != nil && o.f.hits(evs[0].Subject) {
 		return o.f.outbox
 	}
 	return o.Outbox.Enqueue(ctx, evs...)
@@ -150,7 +154,7 @@ type faultyAudit struct {
 }
 
 func (a faultyAudit) Record(ctx context.Context, e port.AuditEntry) error {
-	if a.f.audit != nil {
+	if a.f.audit != nil && a.f.hits(e.TargetID) {
 		return a.f.audit
 	}
 	return a.AuditTrail.Record(ctx, e)
@@ -162,7 +166,7 @@ type faultyContacts struct {
 }
 
 func (c faultyContacts) Replace(ctx context.Context, tenantID uuid.UUID, kind string, id uuid.UUID, hashes []string) error {
-	if c.f.contacts != nil {
+	if c.f.contacts != nil && c.f.hits(id.String()) {
 		return c.f.contacts
 	}
 	return c.ContactLookup.Replace(ctx, tenantID, kind, id, hashes)
@@ -215,7 +219,7 @@ func newServiceFixture(t *testing.T, pool *pgcommon.Pool) *serviceFixture {
 	f.svc = clients.New(clients.Deps{
 		Run: runner, Store: pgclient.NewStore(pool), Epoch: faultyEpoch{pgstate.NewStore(pool), f.faults},
 		Contacts: faultyContacts{pgcontact.NewStore(), f.faults}, Outbox: faultyOutbox{postgres.NewOutbox(), f.faults},
-		Audit: faultyAudit{audittrail.New(enq), f.faults}, Crypto: f.crypto, Departments: f.depts, Clock: clock,
+		Audit: faultyAudit{audittrail.New(enq, 0), f.faults}, Crypto: f.crypto, Departments: f.depts, Clock: clock,
 	})
 	return f
 }

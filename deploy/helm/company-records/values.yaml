@@ -58,6 +58,9 @@ transit:
   # library's retries (LLD §6.2 item 8).
   timeout: 2s
   retries: 1
+encryption:
+  # The tenant whose key the readiness check of the key store uses; empty skips the key checks (LLD §8.1).
+  probeTenantId: ""
 epoch:
   kvPath: company-records/restore-epoch
 
@@ -209,8 +212,8 @@ mesh:
     maxConcurrentRequests: 200
     maxPendingRequests: 100
 
-# NetworkPolicy (LLD §6.3). A NetworkPolicy cannot name a host: the pooler, the database and the AWS endpoints (SNS and
-# STS) go through the CIDRs listed here.
+# NetworkPolicy (LLD §6.3). A NetworkPolicy cannot name a host: the pooler, the database and the AWS endpoints (SNS, STS
+# and Glue, whose schema registry the server reads at start) go through the CIDRs listed here.
 network:
   egressCidrs:
     database: []

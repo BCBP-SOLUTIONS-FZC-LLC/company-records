@@ -45,6 +45,8 @@ type recorder struct {
 	deleteErrs  []error
 	reapplyErrs []error
 	changed     int
+	// partial is what a call that fails still changed.
+	partial int
 }
 
 func (r *recorder) Redelete(_ context.Context, tenantID uuid.UUID, auditHeld bool) error {
@@ -64,7 +66,10 @@ func (r *recorder) Reapply(_ context.Context, tenantID uuid.UUID, hashes []strin
 	}
 	err := r.reapplyErrs[0]
 	r.reapplyErrs = r.reapplyErrs[1:]
-	return 0, err
+	if err == nil {
+		return r.changed, nil
+	}
+	return r.partial, err
 }
 
 type fix struct {
@@ -112,7 +117,7 @@ func (f *fix) lists(ids ...uuid.UUID) {
 
 // entries makes Audit Log answer these entries for the tenant, oldest first.
 func (f *fix) entries(id uuid.UUID, es ...port.AuditEvent) *gomock.Call {
-	return f.audit.EXPECT().TenantEntries(gomock.Any(), id, point, bothTypes).Return(es, nil)
+	return f.audit.EXPECT().TenantEntries(gomock.Any(), id, point.Add(-time.Hour), bothTypes).Return(es, nil)
 }
 
 func erased(hashes ...string) port.AuditEvent {
@@ -121,7 +126,53 @@ func erased(hashes ...string) port.AuditEvent {
 }
 
 func deleted() port.AuditEvent {
-	return port.AuditEvent{ID: uuid.NewString(), EntryType: EntryRecordsDeleted, Metadata: json.RawMessage(`{}`)}
+	return port.AuditEvent{ID: uuid.NewString(), OccurredAt: point, EntryType: EntryRecordsDeleted, Metadata: json.RawMessage(`{}`)}
+}
+
+func TestRunGoesOnPastADamagedRecordToTheLaterErasuresAndFailsTheTenant(t *testing.T) {
+	damaged := errcode.Wrap(errcode.EncryptionUnavailable, "", port.ErrDamagedValue)
+	for name, tc := range map[string]struct {
+		err    error
+		calls  int
+		erased int
+	}{
+		"a damaged record":   {damaged, 2, 3},
+		"the key store down": {errDown, 1, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFix(t, 0)
+			f.rec.reapplyErrs, f.rec.partial = []error{tc.err}, 2
+			f.lists()
+			f.holds(t1)
+			f.entries(t1, erased("v1:a"), erased("v1:b"))
+
+			res, err := f.svc.Run(context.Background())
+
+			require.NoError(t, err)
+			assert.Len(t, f.rec.erasures, tc.calls)
+			assert.Equal(t, tc.erased, res.Erased)
+			require.Len(t, res.Failures, 1)
+			assert.ErrorIs(t, res.Failures[0].Err, tc.err)
+		})
+	}
+}
+
+func TestRunReadsErasuresFromAnHourBeforeThePointAndDeletionsFromThePoint(t *testing.T) {
+	f := newFix(t, 0)
+	f.lists()
+	f.holds(t1)
+	inFlight := erased("v1:a")
+	inFlight.OccurredAt = point.Add(-30 * time.Minute)
+	earlier := deleted()
+	earlier.OccurredAt = point.Add(-time.Nanosecond)
+	f.entries(t1, inFlight, earlier)
+
+	res, err := f.svc.Run(context.Background())
+
+	require.NoError(t, err)
+	assert.Empty(t, f.rec.deletions, "a deletion before the point is in the restored database already")
+	assert.Equal(t, []erasure{{t1, []string{"v1:a"}}}, f.rec.erasures)
+	assert.Equal(t, Result{Checked: 1, Erased: 1}, res)
 }
 
 func TestRunDeletesATenantTheRegisterListsAndWritesItsAuditEntry(t *testing.T) {
@@ -168,7 +219,9 @@ func TestRunReappliesEachErasureOfATenantThatStaysInTheOrderRecorded(t *testing.
 	f.rec.changed = 2
 	f.lists()
 	f.holds(t1)
-	f.entries(t1, erased("v1:a", "v2:a"), erased("v2:b"))
+	// An entry of another type between the two is not an erasure.
+	other := port.AuditEvent{ID: uuid.NewString(), EntryType: "company_records.privacy.contact_access", Metadata: json.RawMessage(`{"contact_hashes":["v1:c"]}`)}
+	f.entries(t1, erased("v1:a", "v2:a"), other, erased("v2:b"))
 
 	res, err := f.svc.Run(context.Background())
 
@@ -176,6 +229,18 @@ func TestRunReappliesEachErasureOfATenantThatStaysInTheOrderRecorded(t *testing.
 	assert.Equal(t, []erasure{{t1, []string{"v1:a", "v2:a"}}, {t1, []string{"v2:b"}}}, f.rec.erasures)
 	assert.Empty(t, f.rec.deletions)
 	assert.Equal(t, Result{Checked: 1, Erased: 4}, res)
+}
+
+func TestRunReappliesTheHashesOnceForTheSeveralPartsOfOneRequest(t *testing.T) {
+	f := newFix(t, 0)
+	f.lists()
+	f.holds(t1)
+	f.entries(t1, erased("v1:a", "v2:a"), erased("v1:a", "v2:a"), erased("v2:b"), erased("v1:a", "v2:a"))
+
+	_, err := f.svc.Run(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, []erasure{{t1, []string{"v1:a", "v2:a"}}, {t1, []string{"v2:b"}}}, f.rec.erasures)
 }
 
 func TestRunLeavesAClosedTenantAloneWhetherOrNotItHasErasures(t *testing.T) {
@@ -227,7 +292,9 @@ func TestRunReadsTheDatabaseTenantsPageByPage(t *testing.T) {
 
 func TestRunGoesOnToTheNextTenantWhenOneFailsAndNamesIt(t *testing.T) {
 	for name, arrange := range map[string]func(*fix){
-		"audit log read": func(f *fix) { f.audit.EXPECT().TenantEntries(gomock.Any(), t1, point, bothTypes).Return(nil, errDown) },
+		"audit log read": func(f *fix) {
+			f.audit.EXPECT().TenantEntries(gomock.Any(), t1, point.Add(-time.Hour), bothTypes).Return(nil, errDown)
+		},
 		"deletion": func(f *fix) {
 			f.entries(t1)
 			f.rec.deleteErrs = []error{errDown}
@@ -335,7 +402,7 @@ func TestRunEndsWhenItsContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	f.lists()
 	f.holds(t1, t2)
-	f.audit.EXPECT().TenantEntries(gomock.Any(), t1, point, bothTypes).DoAndReturn(
+	f.audit.EXPECT().TenantEntries(gomock.Any(), t1, point.Add(-time.Hour), bothTypes).DoAndReturn(
 		func(context.Context, uuid.UUID, time.Time, []string) ([]port.AuditEvent, error) {
 			cancel()
 			return nil, context.Canceled

@@ -18,6 +18,13 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port/mocks"
 )
 
+// timedMetrics is a mock that takes the timing of every call; the test states the counts it expects.
+func timedMetrics(t *testing.T) *mocks.MockMetrics {
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	return m
+}
+
 func TestResolve(t *testing.T) {
 	bd, proc, con := uuid.New(), uuid.New(), uuid.New()
 	var calls atomic.Int32
@@ -60,12 +67,37 @@ func TestResolve(t *testing.T) {
 	ids, err = d.Resolve(ctx, tenant)
 	require.NoError(t, err, "stale-if-error after a failed read")
 	assert.Equal(t, bd, ids.TenderBD)
+	known, err := d.Has(ctx, tenant, proc)
+	require.NoError(t, err)
+	assert.True(t, known, "the department check works from the stale set")
+	known, err = d.Has(ctx, tenant, uuid.New())
+	require.NoError(t, err)
+	assert.False(t, known)
 
 	now = now.Add(24 * time.Hour)
 	_, err = d.Resolve(ctx, tenant)
 	e, ok := errcode.As(err)
 	require.True(t, ok)
 	assert.Equal(t, errcode.DepartmentsUnavailable, e.Code, "past the stale window (LLD §7.3)")
+	_, err = d.Has(ctx, tenant, proc)
+	e, ok = errcode.As(err)
+	require.True(t, ok)
+	assert.Equal(t, errcode.DepartmentsUnavailable, e.Code)
+}
+
+func TestTheDepartmentReadIsTimedUnderItsOperationName(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"departments":[{"id":"` + uuid.NewString() + `","code":"TENDER_BD"},` +
+			`{"id":"` + uuid.NewString() + `","code":"PROCUREMENT"},{"id":"` + uuid.NewString() + `","code":"CONTRACTS"}]}`))
+	}))
+	defer srv.Close()
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest("catalog", "departments", "success", gomock.Any())
+	d := NewDepartments(peer.New("catalog", srv.URL, nil, peer.WithMetrics(m)), time.Second)
+
+	_, err := d.Resolve(context.Background(), uuid.New())
+
+	require.NoError(t, err)
 }
 
 func TestResolve_ACodeTheCatalogNoLongerKnows_IsCountedAndAdmitsNobody(t *testing.T) {
@@ -74,7 +106,7 @@ func TestResolve_ACodeTheCatalogNoLongerKnows_IsCountedAndAdmitsNobody(t *testin
 		_, _ = w.Write([]byte(`{"departments":[{"id":"` + bd.String() + `","code":"TENDER_BD"}]}`))
 	}))
 	defer srv.Close()
-	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m := timedMetrics(t)
 	m.EXPECT().CatalogCodeMissing("PROCUREMENT")
 	m.EXPECT().CatalogCodeMissing("CONTRACTS")
 	d := NewDepartments(peer.New("catalog", srv.URL, nil), time.Second).WithMetrics(m)
@@ -89,7 +121,7 @@ func TestResolve_ACodeTheCatalogNoLongerKnows_IsCountedAndAdmitsNobody(t *testin
 func TestResolveCountsARefusalThatIsNotMapped(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
 	defer srv.Close()
-	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m := timedMetrics(t)
 	m.EXPECT().PeerUnmapped("catalog", "403")
 	d := NewDepartments(peer.New("catalog", srv.URL, nil, peer.WithMetrics(m)), time.Second)
 

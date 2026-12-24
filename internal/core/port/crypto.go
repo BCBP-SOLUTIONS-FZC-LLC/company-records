@@ -2,6 +2,7 @@ package port
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 )
@@ -11,6 +12,10 @@ type Protected struct {
 	RowID      uuid.UUID
 	Ciphertext string
 }
+
+// ErrDamagedValue marks a failed decrypt of a stored value that will never open: it was altered, or moved from its
+// row. A run over many records passes over such a record; every other failure stops it.
+var ErrDamagedValue = errors.New("the stored value is damaged")
 
 // Encrypter is the tenant's erasure key in the key service (LLD §6.2).
 type Encrypter interface {

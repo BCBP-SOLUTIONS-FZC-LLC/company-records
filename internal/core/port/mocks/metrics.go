@@ -11,6 +11,7 @@ package mocks
 
 import (
 	reflect "reflect"
+	time "time"
 
 	port "github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port"
 	gomock "go.uber.org/mock/gomock"
@@ -74,6 +75,18 @@ func (m *MockMetrics) DecryptFailure(reason string) {
 func (mr *MockMetricsMockRecorder) DecryptFailure(reason any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DecryptFailure", reflect.TypeOf((*MockMetrics)(nil).DecryptFailure), reason)
+}
+
+// DependencyRequest mocks base method.
+func (m *MockMetrics) DependencyRequest(dependency, operation, outcome string, d time.Duration) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "DependencyRequest", dependency, operation, outcome, d)
+}
+
+// DependencyRequest indicates an expected call of DependencyRequest.
+func (mr *MockMetricsMockRecorder) DependencyRequest(dependency, operation, outcome, d any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DependencyRequest", reflect.TypeOf((*MockMetrics)(nil).DependencyRequest), dependency, operation, outcome, d)
 }
 
 // DocumentCheckRefusal mocks base method.

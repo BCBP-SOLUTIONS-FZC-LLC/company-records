@@ -111,7 +111,7 @@ func (d *Departments) fetch(ctx context.Context, tenantID uuid.UUID) (entry, err
 	}
 	err := d.peer.Do(ctx, peer.Call{
 		Method: http.MethodGet, Path: "/api/v1/internal/departments", Tenant: tenantID, Caller: peer.System,
-		Timeout: d.timeout, Retries: 1, Response: &resp,
+		Timeout: d.timeout, Retries: 1, Operation: "departments", Response: &resp,
 	})
 	if err != nil {
 		return entry{}, err

@@ -2,6 +2,7 @@ package transit
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -163,6 +164,25 @@ func TestDecrypt_ADamagedToken_IsRefusedAndCountedAsAContextFailure(t *testing.T
 	assert.Equal(t, errcode.EncryptionUnavailable, codeOf(t, err))
 }
 
+func TestDecrypt_OneBadItemOfAPage_ReturnsNothingAndCountsOneReason(t *testing.T) {
+	f := newFixture(t)
+	items := make([]port.Protected, 3)
+	for i := range items {
+		row := uuid.New()
+		ct, err := f.client.Encrypt(context.Background(), f.tenant, "client", row, []byte(`{}`))
+		require.NoError(t, err)
+		items[i] = port.Protected{Table: "client", RowID: row, Ciphertext: ct}
+	}
+	items[1].RowID = uuid.New()
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DecryptFailure("context_mismatch")
+
+	out, err := f.client.WithMetrics(m).Decrypt(context.Background(), f.tenant, items)
+
+	assert.Equal(t, errcode.EncryptionUnavailable, codeOf(t, err))
+	assert.Nil(t, out)
+}
+
 func TestFailures_AreCountedByReasonAndAnswerEncryptionUnavailable(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -188,6 +208,7 @@ func TestFailures_AreCountedByReasonAndAnswerEncryptionUnavailable(t *testing.T)
 			_, err = f.client.WithMetrics(m).Decrypt(context.Background(), f.tenant, []port.Protected{{Table: "client", RowID: row, Ciphertext: ct}})
 
 			assert.Equal(t, errcode.EncryptionUnavailable, codeOf(t, err))
+			assert.Equal(t, tt.want == "context_mismatch", errors.Is(err, port.ErrDamagedValue), "only a damaged value is marked as one")
 		})
 	}
 }

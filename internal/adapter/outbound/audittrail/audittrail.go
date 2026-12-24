@@ -18,13 +18,20 @@ import (
 // EntryTypePrefix starts the type of every entry (LLD §2.6 item 3).
 const EntryTypePrefix = "company_records."
 
+// producer is the source service an entry is checked with. The enqueuer sets the configured one.
+const producer = "company-records"
+
 type Trail struct {
-	enq *auditoutbox.Enqueuer
+	enq         *auditoutbox.Enqueuer
+	maxMetadata int
 }
 
 var _ port.AuditTrail = (*Trail)(nil)
 
-func New(enq *auditoutbox.Enqueuer) *Trail { return &Trail{enq: enq} }
+// New builds the trail. maxMetadata is the AUDIT_MAX_METADATA_BYTES of the enqueuer; zero is the library's default.
+func New(enq *auditoutbox.Enqueuer, maxMetadata int) *Trail {
+	return &Trail{enq: enq, maxMetadata: maxMetadata}
+}
 
 // NewEnqueuer builds the library's enqueuer from the AUDIT_ settings.
 func NewEnqueuer(cfg auditconfig.Config, log port.Logger) (*auditoutbox.Enqueuer, error) {
@@ -70,6 +77,13 @@ func (t *Trail) Record(ctx context.Context, e port.AuditEntry) error {
 		return err
 	}
 	key := t.enq.NewKeyStrict(append([]string{e.Action}, e.KeyParts...)...)
+	// The library drops an entry it refuses and reports success, which would let the change commit without its entry
+	// (LLD §2.6, §4.9 item 2).
+	checked := entry
+	checked.SourceService = producer
+	if err := audit.Validate(checked, key, t.maxMetadata); err != nil {
+		return fmt.Errorf("audit entry %s: %w", e.Action, err)
+	}
 	if err := t.enq.Enqueue(ctx, tx, entry, key); err != nil {
 		return fmt.Errorf("enqueue audit entry %s: %w", e.Action, err)
 	}

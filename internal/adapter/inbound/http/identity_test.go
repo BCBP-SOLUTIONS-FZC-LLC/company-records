@@ -58,6 +58,11 @@ func TestUserIdentity(t *testing.T) {
 		{"65 roles are over the bound", map[string]string{headerTenantID: tenant, headerUserID: user, headerTenantRoles: strings.Repeat("r,", 64) + "r"}, 401},
 		{"64 roles are within the bound", map[string]string{headerTenantID: tenant, headerUserID: user, headerTenantRoles: strings.Repeat("r,", 63) + "r"}, 200},
 		{"201 departments are over the bound", map[string]string{headerTenantID: tenant, headerUserID: user, headerDepartments: strings.Repeat("x:reviewer,", 200) + "x:reviewer"}, 401},
+		{"200 departments are within the bound", map[string]string{headerTenantID: tenant, headerUserID: user, headerDepartments: strings.Repeat("x:reviewer,", 199) + "x:reviewer"}, 200},
+		{"4096 bytes of roles are within the bound", map[string]string{headerTenantID: tenant, headerUserID: user, headerTenantRoles: strings.Repeat("r", 4096)}, 200},
+		{"4097 bytes of roles are over the bound", map[string]string{headerTenantID: tenant, headerUserID: user, headerTenantRoles: strings.Repeat("r", 4097)}, 401},
+		{"16 KiB of departments are within the bound", map[string]string{headerTenantID: tenant, headerUserID: user, headerDepartments: strings.Repeat("x", 16<<10)}, 200},
+		{"over 16 KiB of departments is over the bound", map[string]string{headerTenantID: tenant, headerUserID: user, headerDepartments: strings.Repeat("x", 16<<10+1)}, 401},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

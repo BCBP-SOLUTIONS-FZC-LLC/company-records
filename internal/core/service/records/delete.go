@@ -30,13 +30,20 @@ func (s *Service) delete(ctx context.Context, tenantID uuid.UUID, audited bool) 
 		return err
 	}
 	deadline := s.d.Clock.Now().Add(s.d.Budget)
+	// A statement still running when the budget ends is cut off and rolls back.
+	bounded, cancel := context.WithTimeout(ctx, s.d.Budget)
+	defer cancel()
+	remain := errcode.New(errcode.ServiceUnavailable, "Rows of the tenant remain.").WithRetryAfter(retryAfter)
 	for _, table := range port.DeletionOrder() {
 		for {
 			if !s.d.Clock.Now().Before(deadline) {
-				return errcode.New(errcode.ServiceUnavailable, "Rows of the tenant remain.").WithRetryAfter(retryAfter)
+				return remain
 			}
-			n, err := s.batch(ctx, tenantID, table)
+			n, err := s.batch(bounded, tenantID, table)
 			if err != nil {
+				if ctx.Err() == nil && bounded.Err() != nil {
+					return remain
+				}
 				return err
 			}
 			if n < s.d.BatchSize {

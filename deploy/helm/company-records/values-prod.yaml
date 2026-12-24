@@ -44,7 +44,7 @@ network:
   egressCidrs:
     database: ["10.10.0.0/24"]         # confirm: pooler subnet
     databaseDirect: ["10.10.0.0/24"]   # confirm: the database's direct address, migration Job only
-    awsEndpoints: ["10.10.2.0/24"]     # confirm: VPC endpoints of SNS and STS
+    awsEndpoints: ["10.10.2.0/24"]     # confirm: VPC endpoints of SNS, STS and Glue (the server needs Glue to start)
   callerPodLabels:
     gateway: { app.kubernetes.io/name: envoy }
     metricsScraper: { app.kubernetes.io/name: prometheus }

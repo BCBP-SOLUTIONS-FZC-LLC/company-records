@@ -14,8 +14,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/adapter/outbound/peer"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/company-records/internal/core/port/mocks"
 )
 
 var (
@@ -115,6 +117,18 @@ func TestTenantEntriesReadsEachPageAsTheServiceAccountAndGivesTheOldestFirst(t *
 	}
 }
 
+func TestTheEntryReadIsTimedUnderItsOperationName(t *testing.T) {
+	s := newStub(t, func(_ map[string][]string, w http.ResponseWriter) { page(w, "") })
+	m := mocks.NewMockMetrics(gomock.NewController(t))
+	m.EXPECT().DependencyRequest("audit-log", "events_read", "success", gomock.Any())
+	c := New(peer.New("audit-log", s.srv.URL, nil, peer.WithMetrics(m)), 2*time.Second)
+	c.now = func() time.Time { return from.Add(time.Hour) }
+
+	_, err := c.TenantEntries(context.Background(), tenant, from, types)
+
+	require.NoError(t, err)
+}
+
 func TestTenantEntriesOfAnEmptyRangeGiveNone(t *testing.T) {
 	s := newStub(t, func(_ map[string][]string, w http.ResponseWriter) { page(w, "") })
 
@@ -154,7 +168,8 @@ func TestTenantEntriesReadsARangeTooLargeInHalves(t *testing.T) {
 		case start.Equal(from):
 			page(w, "", event("late", "2030-05-06T09:00:00Z", types[0], `{}`), event("early", "2030-05-06T08:00:00Z", types[0], `{}`))
 		default:
-			page(w, "", event("later", "2030-05-06T13:00:00Z", types[1], `{}`))
+			// "late" is read again, as an entry on the edge of two ranges is.
+			page(w, "", event("later", "2030-05-06T13:00:00Z", types[1], `{}`), event("late", "2030-05-06T09:00:00Z", types[0], `{}`))
 		}
 	})
 
@@ -171,6 +186,27 @@ func TestTenantEntriesReadsARangeTooLargeInHalves(t *testing.T) {
 		{"2030-05-06T07:08:09.123456789Z", "2030-05-06T11:08:09.123456789Z"},
 		{"2030-05-06T11:08:09.123456789Z", "2030-05-06T15:08:09.123456789Z"},
 	}, narrowed)
+}
+
+func TestTenantEntriesGivesNothingWhenTheSecondHalfFailsAfterTheFirstWasRead(t *testing.T) {
+	var halves atomic.Int32
+	s := newStub(t, func(q map[string][]string, w http.ResponseWriter) {
+		switch {
+		case len(q["to"]) == 0:
+			tooLarge(w)
+		case q["from"][0] == from.Format(time.RFC3339Nano):
+			halves.Add(1)
+			page(w, "", event("early", "2030-05-06T08:00:00Z", types[0], `{}`))
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+
+	got, err := s.client(from.Add(8*time.Hour)).TenantEntries(context.Background(), tenant, from, types)
+
+	require.Error(t, err)
+	assert.Nil(t, got)
+	assert.EqualValues(t, 1, halves.Load(), "the first half was read before the second failed")
 }
 
 func TestTenantEntriesFailsWhenARangeCannotBeHalvedAnyFurther(t *testing.T) {

@@ -58,6 +58,25 @@ func TestPruneIdempotencyDeletesEachTenantsKeysInItsOwnTransaction(t *testing.T)
 	assert.EqualValues(t, 5000, keys.batch, "one run claims 5,000 keys")
 }
 
+// retriedTx runs its function twice, as a transaction that met a deadlock is.
+type retriedTx struct{}
+
+func (retriedTx) RunInTenantTx(ctx context.Context, _ uuid.UUID, fn func(context.Context) error) error {
+	if err := fn(ctx); err != nil {
+		return err
+	}
+	return fn(ctx)
+}
+
+func TestPruneIdempotencyCountsARetriedDeleteOnce(t *testing.T) {
+	keys := &fakeKeys{claimed: []pgidem.Expired{{TenantID: uuid.New(), Keys: []string{"k1", "k2"}}}}
+
+	items, err := pruneIdempotency(context.Background(), keys, retriedTx{})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"deleted": 2}, items)
+}
+
 func TestPruneIdempotencyReportsAFailedClaimAndAFailedDelete(t *testing.T) {
 	_, err := pruneIdempotency(context.Background(), &fakeKeys{claimErr: errors.New("down")}, &fakeTx{})
 	assert.ErrorContains(t, err, "claim expired keys")

@@ -81,6 +81,26 @@ func TestLoadAPIDefaults(t *testing.T) {
 	assert.Equal(t, "tender-app/tender-service", cfg.Callers.TenderService)
 }
 
+func TestLoadReadsBlankValuesAsUnsetAndTrimsTheRest(t *testing.T) {
+	env := apiEnv()
+	env["CATALOG_BASE_URL"] = " \t "
+	_, err := Load(API, MapSource(env))
+	require.ErrorIs(t, err, ErrInvalid)
+	assert.Contains(t, err.Error(), "CATALOG_BASE_URL", "a required variable of blank text is missing")
+
+	env = apiEnv()
+	env["LOG_LEVEL"] = "   "
+	env["APP_ENV"] = " dev "
+	env["PG_BOUNCER_MODE"] = " false "
+	env["CATALOG_BASE_URL"] = "  http://catalog\n"
+	cfg, err := Load(API, MapSource(env))
+	require.NoError(t, err)
+	assert.Equal(t, "info", cfg.Process.LogLevel, "a blank optional variable takes its default")
+	assert.Equal(t, "dev", cfg.Process.AppEnv)
+	assert.False(t, cfg.Database.PGBouncerMode)
+	assert.Equal(t, "http://catalog", cfg.Peers["CATALOG"].BaseURL)
+}
+
 func TestLoadNamesEveryMissingVariable(t *testing.T) {
 	_, err := Load(API, MapSource(map[string]string{}))
 

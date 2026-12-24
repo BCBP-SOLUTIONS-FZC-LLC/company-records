@@ -1,9 +1,10 @@
 {{- /*
 company-records-restore-repair (LLD §7.1, §9.1 steps 4 and 5): a one-off Job the restore runbook starts, not a
-CronJob. Off by default; the runbook renders it with --set restoreRepair.enabled=true and
---set restoreRepair.restorePoint=<RFC 3339 time of the restore point>. It runs `jobs restore-repair` under the
-application pool (cr_app), which switches to cr_tenant_delete for a deletion, and reads Tender Service's destruction
-register, Audit Log and the key service.
+CronJob, with its NetworkPolicy. Off by default. The runbook applies this template alone, with
+--set restoreRepair.enabled=true, --set restoreRepair.restorePoint=<RFC 3339 time of the restore point> and
+--show-only templates/restore-repair-job.yaml: the whole chart would start the API and resume the CronJobs. The Job
+runs `jobs restore-repair` under the application pool (cr_app), which switches to cr_tenant_delete for a deletion, and
+reads Tender Service's destruction register, Audit Log and the key service.
 */ -}}
 {{- if .Values.restoreRepair.enabled }}
 {{- $name := "restore_repair" }}
@@ -22,4 +23,24 @@ spec:
   activeDeadlineSeconds: {{ .Values.restoreRepair.activeDeadlineSeconds }}
   template:
     {{- include "cr.jobPodTemplate" (dict "root" . "name" $name "cj" $cj "restorePoint" (required "restoreRepair.restorePoint is required: the RFC 3339 time of the restore point" .Values.restoreRepair.restorePoint)) | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: company-records-job-restore-repair
+  labels:
+    {{- include "cr.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: job
+      company-records.bcbp-solutions.com/job: restore-repair
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "cr.np.commonEgress" (dict "root" . "aws" false) | nindent 4 }}
+    {{- include "cr.np.peerEgress" (dict "root" . "workload" "restore_repair") | nindent 4 }}
+    - to:
+        {{- include "cr.np.peer" .Values.network.pushgateway | nindent 8 }}
+      ports:
+        - { port: {{ .Values.network.pushgateway.port }}, protocol: TCP }
 {{- end }}

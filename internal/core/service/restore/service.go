@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -82,6 +83,10 @@ func New(d Deps) *Service {
 	return &Service{d: d}
 }
 
+// erasureMargin reaches back to an erasure that was still changing records at the restore point: its entry is written
+// before them. Running one again changes nothing that was already erased (LLD §9.1 step 5).
+const erasureMargin = time.Hour
+
 // deleteAttempts is how many times a deletion that ran out of its budget is repeated (LLD §9.2 item 2).
 const deleteAttempts = 3
 
@@ -143,13 +148,15 @@ func (s *Service) tenant(ctx context.Context, id uuid.UUID, listed map[uuid.UUID
 }
 
 // repair deletes the tenant again when it left, and otherwise re-applies the erasures recorded after the restore
-// point, unless the tenant is closed.
+// point or shortly before it, unless the tenant is closed. A deletion counts only from the point.
 func (s *Service) repair(ctx context.Context, id uuid.UUID, inRegister bool, res *Result) error {
-	entries, err := s.d.Audit.TenantEntries(ctx, id, s.d.Point, []string{EntryContactErasure, EntryRecordsDeleted})
+	entries, err := s.d.Audit.TenantEntries(ctx, id, s.d.Point.Add(-erasureMargin), []string{EntryContactErasure, EntryRecordsDeleted})
 	if err != nil {
 		return err
 	}
-	auditHeld := slices.ContainsFunc(entries, func(e port.AuditEvent) bool { return e.EntryType == EntryRecordsDeleted })
+	auditHeld := slices.ContainsFunc(entries, func(e port.AuditEvent) bool {
+		return e.EntryType == EntryRecordsDeleted && !e.OccurredAt.Before(s.d.Point)
+	})
 	if inRegister || auditHeld {
 		if err := s.redelete(ctx, id, auditHeld); err != nil {
 			return err
@@ -169,6 +176,10 @@ func (s *Service) repair(ctx context.Context, id uuid.UUID, inRegister bool, res
 		res.Skipped++
 		return nil
 	}
+	// The parts of one request each carry its hashes, so a set of hashes is applied once.
+	applied := map[string]bool{}
+	// An erasure that met a damaged record has erased every other one, so the later entries still run.
+	var damaged error
 	for _, e := range entries {
 		if e.EntryType != EntryContactErasure {
 			continue
@@ -179,13 +190,22 @@ func (s *Service) repair(ctx context.Context, id uuid.UUID, inRegister bool, res
 		if err := json.Unmarshal(e.Metadata, &recorded); err != nil {
 			return fmt.Errorf("read the erasure entry %s: %w", e.ID, err)
 		}
-		n, err := s.d.Eraser.Reapply(ctx, id, recorded.ContactHashes)
-		if err != nil {
-			return fmt.Errorf("re-apply the erasure of entry %s: %w", e.ID, err)
+		set := strings.Join(recorded.ContactHashes, " ")
+		if applied[set] {
+			continue
 		}
+		applied[set] = true
+		n, err := s.d.Eraser.Reapply(ctx, id, recorded.ContactHashes)
 		res.Erased += n
+		if err != nil {
+			err = fmt.Errorf("re-apply the erasure of entry %s: %w", e.ID, err)
+			if !errors.Is(err, port.ErrDamagedValue) {
+				return errors.Join(damaged, err)
+			}
+			damaged = errors.Join(damaged, err)
+		}
 	}
-	return nil
+	return damaged
 }
 
 // redelete repeats a deletion that answered SERVICE_UNAVAILABLE for its budget, as the Tender Service's repeat does.

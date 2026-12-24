@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -56,8 +57,10 @@ const (
 	maxContactPhone  = 50
 	maxContactRole   = 100
 	maxAddressLength = 500
-	maxCursor        = 512
-	maxNamePrefix    = 200
+	// The longest cursor a list gives: a name key of 200 characters that JSON writes in six bytes each ('<', U+2028),
+	// with the 51 bytes around it, in unpadded base64.
+	maxCursor     = 1668
+	maxNamePrefix = 200
 )
 
 // clientBody is the Client schema. Contacts and addresses are left out for a caller who does not read them.
@@ -409,11 +412,13 @@ func encodeCursor[P ~position](p P) string {
 
 func decodeCursor[P ~position](s string) (P, bool) {
 	raw, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(s) > maxCursor {
+	// The JSON decoder turns bytes that are not UTF-8 into the replacement character, so they are refused before it.
+	if err != nil || len(s) > maxCursor || !utf8.Valid(raw) {
 		return P{}, false
 	}
 	var cur cursor
-	if err := DecodeJSON(raw, &cur); err != nil || cur.ID == uuid.Nil {
+	// PostgreSQL holds no NUL in text, so a name key with one is no position a list gave.
+	if err := DecodeJSON(raw, &cur); err != nil || cur.ID == uuid.Nil || strings.ContainsRune(cur.NameKey, 0) {
 		return P{}, false
 	}
 	return P(position{NameKey: cur.NameKey, ID: cur.ID}), true

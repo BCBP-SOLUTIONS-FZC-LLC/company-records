@@ -5,6 +5,8 @@ package protect
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -46,26 +48,53 @@ func Seal(ctx context.Context, crypto port.Encrypter, tenantID uuid.UUID, table 
 	return out, nil
 }
 
-// Find hashes the address under each key version the tenant's lookup holds and reads the clients and vendors that hold
-// any of the hashes (LLD §2.3 item 3). The hashes are none when the lookup holds none.
+// findAttempts is how many searches Find makes while the key versions of the lookup move under it.
+const findAttempts = 3
+
+// Find hashes the address under each key version the tenant's lookup holds and under the key's latest, and reads the
+// clients and vendors that hold any of the hashes (LLD §2.3 items 2 and 3). The hashes are every one searched with, and
+// none when the lookup holds none.
 func Find(ctx context.Context, finder port.ContactFinder, crypto port.Encrypter, tenantID uuid.UUID, email string) ([]string, []port.RecordRef, error) {
 	versions, err := finder.KeyVersions(ctx, tenantID)
 	if err != nil {
 		return nil, nil, err
 	}
-	hashes := make([]string, 0, len(versions))
-	for _, v := range versions {
-		h, err := crypto.Hash(ctx, tenantID, v, contact.NormalizeEmail(email))
+	if len(versions) == 0 {
+		return []string{}, nil, nil
+	}
+	latest, err := crypto.LatestKeyVersion(ctx, tenantID)
+	if err != nil {
+		return nil, nil, err
+	}
+	versions = append(versions, latest)
+	address := contact.NormalizeEmail(email)
+	hashed := map[int]string{}
+	for range findAttempts {
+		for _, v := range versions {
+			if _, done := hashed[v]; done {
+				continue
+			}
+			if hashed[v], err = crypto.Hash(ctx, tenantID, v, address); err != nil {
+				return nil, nil, err
+			}
+		}
+		hashes := make([]string, 0, len(hashed))
+		for _, v := range slices.Sorted(maps.Keys(hashed)) {
+			hashes = append(hashes, hashed[v])
+		}
+		refs, err := finder.Find(ctx, tenantID, hashes)
 		if err != nil {
 			return nil, nil, err
 		}
-		hashes = append(hashes, h)
+		// A re-hash that committed during the search shows as a version not yet hashed (LLD §2.3 item 2, S3-8).
+		if versions, err = finder.KeyVersions(ctx, tenantID); err != nil {
+			return nil, nil, err
+		}
+		if !slices.ContainsFunc(versions, func(v int) bool { _, ok := hashed[v]; return !ok }) {
+			return hashes, refs, nil
+		}
 	}
-	if len(hashes) == 0 {
-		return hashes, nil, nil
-	}
-	refs, err := finder.Find(ctx, tenantID, hashes)
-	return hashes, refs, err
+	return nil, nil, errcode.New(errcode.ServiceUnavailable, "The contact hashes kept changing while they were searched.")
 }
 
 // Open decrypts the object of a row into dst. A row that holds none leaves dst as it is.

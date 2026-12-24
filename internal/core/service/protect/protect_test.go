@@ -3,6 +3,8 @@ package protect
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -75,7 +77,8 @@ func TestFindHashesTheNormalisedAddressUnderEachKeyVersionAndReadsTheRecordsThat
 	ctrl := gomock.NewController(t)
 	crypto, finder := mocks.NewMockEncrypter(ctrl), mocks.NewMockContactFinder(ctrl)
 	refs := []port.RecordRef{{Kind: port.KindClient, ID: row}}
-	finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return([]int{1, 3}, nil)
+	finder.EXPECT().KeyVersions(gomock.Any(), tenant).Return([]int{1, 3}, nil).Times(2)
+	crypto.EXPECT().LatestKeyVersion(gomock.Any(), tenant).Return(3, nil)
 	crypto.EXPECT().Hash(gomock.Any(), tenant, 1, "a@x.org").Return("v1:a", nil)
 	crypto.EXPECT().Hash(gomock.Any(), tenant, 3, "a@x.org").Return("v3:a", nil)
 	finder.EXPECT().Find(gomock.Any(), tenant, []string{"v1:a", "v3:a"}).Return(refs, nil)
@@ -85,6 +88,71 @@ func TestFindHashesTheNormalisedAddressUnderEachKeyVersionAndReadsTheRecordsThat
 	require.NoError(t, err)
 	assert.Equal(t, []string{"v1:a", "v3:a"}, hashes)
 	assert.Equal(t, refs, got)
+}
+
+// lookup is a contact lookup that holds one record's hash, which a re-hash may move between two reads.
+type lookup struct {
+	version int
+	// before runs ahead of each search, where a committing re-hash would land.
+	before func()
+}
+
+func (l *lookup) KeyVersions(context.Context, uuid.UUID) ([]int, error) { return []int{l.version}, nil }
+
+func (l *lookup) Find(_ context.Context, _ uuid.UUID, hashes []string) ([]port.RecordRef, error) {
+	l.before()
+	if !slices.Contains(hashes, fmt.Sprintf("v%d:a", l.version)) {
+		return nil, nil
+	}
+	return []port.RecordRef{{Kind: port.KindClient, ID: row}}, nil
+}
+
+func versionedHashes(t *testing.T, latest int) *mocks.MockEncrypter {
+	t.Helper()
+	crypto := mocks.NewMockEncrypter(gomock.NewController(t))
+	crypto.EXPECT().LatestKeyVersion(gomock.Any(), tenant).Return(latest, nil)
+	crypto.EXPECT().Hash(gomock.Any(), tenant, gomock.Any(), "a@x.org").DoAndReturn(
+		func(_ context.Context, _ uuid.UUID, v int, _ string) (string, error) {
+			return fmt.Sprintf("v%d:a", v), nil
+		}).AnyTimes()
+	return crypto
+}
+
+func TestFindSeesARecordRehashedToTheLatestKeyVersionBetweenItsReads(t *testing.T) {
+	l := &lookup{version: 1}
+	l.before = func() { l.version = 2 }
+
+	hashes, refs, err := Find(context.Background(), l, versionedHashes(t, 2), tenant, "a@x.org")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"v1:a", "v2:a"}, hashes, "every hash used")
+	assert.Len(t, refs, 1)
+}
+
+func TestFindSearchesAgainWhenTheLookupMovesToAVersionNewerThanTheOneRead(t *testing.T) {
+	l, searches := &lookup{version: 1}, 0
+	l.before = func() {
+		searches++
+		l.version = 3
+	}
+
+	hashes, refs, err := Find(context.Background(), l, versionedHashes(t, 2), tenant, "a@x.org")
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, searches)
+	assert.Equal(t, []string{"v1:a", "v2:a", "v3:a"}, hashes)
+	assert.Len(t, refs, 1)
+}
+
+func TestFindGivesUpWhenTheKeyVersionsKeepMoving(t *testing.T) {
+	l := &lookup{version: 1}
+	l.before = func() { l.version++ }
+
+	_, _, err := Find(context.Background(), l, versionedHashes(t, 1), tenant, "a@x.org")
+
+	e, ok := errcode.As(err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, "SERVICE_UNAVAILABLE", e.Code.Name())
 }
 
 func TestFindOfALookupWithoutHashesReadsNothing(t *testing.T) {
@@ -104,14 +172,29 @@ func TestFindAnswersTheFailureOfEachCall(t *testing.T) {
 		"key versions": func(f *mocks.MockContactFinder, _ *mocks.MockEncrypter) {
 			f.EXPECT().KeyVersions(gomock.Any(), gomock.Any()).Return(nil, errBoom)
 		},
+		"latest version": func(f *mocks.MockContactFinder, c *mocks.MockEncrypter) {
+			f.EXPECT().KeyVersions(gomock.Any(), gomock.Any()).Return([]int{1}, nil)
+			c.EXPECT().LatestKeyVersion(gomock.Any(), gomock.Any()).Return(0, errBoom)
+		},
 		"hash": func(f *mocks.MockContactFinder, c *mocks.MockEncrypter) {
 			f.EXPECT().KeyVersions(gomock.Any(), gomock.Any()).Return([]int{1}, nil)
+			c.EXPECT().LatestKeyVersion(gomock.Any(), gomock.Any()).Return(1, nil)
 			c.EXPECT().Hash(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("", errBoom)
 		},
 		"find": func(f *mocks.MockContactFinder, c *mocks.MockEncrypter) {
 			f.EXPECT().KeyVersions(gomock.Any(), gomock.Any()).Return([]int{1}, nil)
+			c.EXPECT().LatestKeyVersion(gomock.Any(), gomock.Any()).Return(1, nil)
 			c.EXPECT().Hash(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("v1:a", nil)
 			f.EXPECT().Find(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errBoom)
+		},
+		"key versions again": func(f *mocks.MockContactFinder, c *mocks.MockEncrypter) {
+			gomock.InOrder(
+				f.EXPECT().KeyVersions(gomock.Any(), gomock.Any()).Return([]int{1}, nil),
+				f.EXPECT().KeyVersions(gomock.Any(), gomock.Any()).Return(nil, errBoom),
+			)
+			c.EXPECT().LatestKeyVersion(gomock.Any(), gomock.Any()).Return(1, nil)
+			c.EXPECT().Hash(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return("v1:a", nil)
+			f.EXPECT().Find(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
