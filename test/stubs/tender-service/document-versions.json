@@ -31,6 +31,7 @@
           "size_bytes": 2048,
           "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
           "ingest_state": "indexed",
+          "scan_state": "clean",
           "deleted": true,
           "received_at": "2026-12-01T09:30:00Z"
         }
@@ -54,6 +55,103 @@
           "size_bytes": 1024,
           "content_hash": "2222222222222222222222222222222222222222222222222222222222222222",
           "ingest_state": "quarantined",
+          "scan_state": "clean",
+          "deleted": false,
+          "received_at": "2026-12-01T09:30:00Z"
+        }
+      }
+    },
+    {
+      "name": "tender-service: a library item version whose malware scan still runs",
+      "priority": 2,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/00000000-0000-4000-8000-0000000e0001"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "id": "00000000-0000-4000-8000-0000000e0001",
+          "tenant_purpose": "library_item",
+          "name": "Policy being scanned",
+          "media_type": "application/pdf",
+          "size_bytes": 1024,
+          "content_hash": "4444444444444444444444444444444444444444444444444444444444444444",
+          "ingest_state": "received",
+          "scan_state": "pending",
+          "deleted": false,
+          "received_at": "2026-12-01T09:30:00Z"
+        }
+      }
+    },
+    {
+      "name": "tender-service: a library item version the malware scan blocked",
+      "priority": 2,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/00000000-0000-4000-8000-0000000e0002"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "id": "00000000-0000-4000-8000-0000000e0002",
+          "tenant_purpose": "library_item",
+          "name": "Infected policy",
+          "media_type": "application/pdf",
+          "size_bytes": 1024,
+          "content_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "ingest_state": "received",
+          "scan_state": "infected",
+          "deleted": false,
+          "received_at": "2026-12-01T09:30:00Z"
+        }
+      }
+    },
+    {
+      "name": "tender-service: a prequalification version whose malware scan still runs",
+      "priority": 2,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/00000000-0000-4000-8000-0000000f0001"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "id": "00000000-0000-4000-8000-0000000f0001",
+          "tenant_purpose": "vendor_prequalification",
+          "name": "Certificate being scanned",
+          "media_type": "application/pdf",
+          "size_bytes": 1024,
+          "content_hash": "6666666666666666666666666666666666666666666666666666666666666666",
+          "ingest_state": "received",
+          "scan_state": "pending",
+          "deleted": false,
+          "received_at": "2026-12-01T09:30:00Z"
+        }
+      }
+    },
+    {
+      "name": "tender-service: a prequalification version the malware scan blocked",
+      "priority": 2,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/tender-service/api/v1/internal/tenants/[0-9a-f-]{36}/document-versions/00000000-0000-4000-8000-0000000f0002"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "id": "00000000-0000-4000-8000-0000000f0002",
+          "tenant_purpose": "vendor_prequalification",
+          "name": "Unreadable certificate",
+          "media_type": "application/pdf",
+          "size_bytes": 1024,
+          "content_hash": "7777777777777777777777777777777777777777777777777777777777777777",
+          "ingest_state": "received",
+          "scan_state": "unscannable",
           "deleted": false,
           "received_at": "2026-12-01T09:30:00Z"
         }
@@ -90,6 +188,7 @@
           "size_bytes": 1024,
           "content_hash": "3333333333333333333333333333333333333333333333333333333333333333",
           "ingest_state": "indexed",
+          "scan_state": "clean",
           "deleted": false,
           "received_at": "2026-12-01T09:30:00Z"
         }
@@ -113,6 +212,7 @@
           "size_bytes": 1024,
           "content_hash": "1111111111111111111111111111111111111111111111111111111111111111",
           "ingest_state": "indexed",
+          "scan_state": "clean",
           "deleted": false,
           "received_at": "2026-12-01T09:30:00Z"
         }

@@ -882,6 +882,10 @@ func TestCreateFailsBeforeItsTransactionWhenAServiceItCallsFails(t *testing.T) {
 			f.docs.EXPECT().Check(gomock.Any(), tenant, port.PurposeLibraryItem, []uuid.UUID{docA, docB}).
 				Return(errcode.New(errcode.DocumentReferenceInvalid, ""))
 		}, "DOCUMENT_REFERENCE_INVALID"},
+		{"documents still being scanned", func(f *fix) {
+			f.docs.EXPECT().Check(gomock.Any(), tenant, port.PurposeLibraryItem, []uuid.UUID{docA, docB}).
+				Return(errcode.New(errcode.DocumentScanPending, ""))
+		}, "DOCUMENT_SCAN_PENDING"},
 		{"a Tender Service that does not answer", func(f *fix) {
 			f.docs.EXPECT().Check(gomock.Any(), tenant, port.PurposeLibraryItem, gomock.Any()).
 				Return(errcode.New(errcode.DocumentCheckUnavailable, ""))
@@ -1084,6 +1088,9 @@ func TestNewVersionRefusesBeforeItsTransaction(t *testing.T) {
 		{"documents the Tender Service refuses", approverA, entry(), content(), func(f *fix) {
 			f.docs.EXPECT().Check(gomock.Any(), tenant, port.PurposeLibraryItem, []uuid.UUID{docB}).Return(errcode.New(errcode.DocumentReferenceInvalid, ""))
 		}, "DOCUMENT_REFERENCE_INVALID"},
+		{"a document still being scanned", approverA, entry(), content(), func(f *fix) {
+			f.docs.EXPECT().Check(gomock.Any(), tenant, port.PurposeLibraryItem, []uuid.UUID{docB}).Return(errcode.New(errcode.DocumentScanPending, ""))
+		}, "DOCUMENT_SCAN_PENDING"},
 		{"a key service that cannot open the old version", approverA, entry(), content(), func(f *fix) {
 			f.documentsPass(docB)
 			f.crypto.decryptErr = errcode.New(errcode.EncryptionUnavailable, "")

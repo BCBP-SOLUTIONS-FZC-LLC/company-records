@@ -1,7 +1,7 @@
 # POST /api/v1/vendors (LLD §4.7, §4.3): the main path for a Procurement user at any level, the idempotency key, the
 # trades, client approvals and prequalification documents a vendor names, and the schema refusals. Document versions
 # starting 0000000b are vendor prequalification documents for the Tender Service stub; 0000000c0001 is in quarantine,
-# 0000000d0001 makes the Tender Service answer 503, 00000000-0000-4000-8000-0000000000ff is unknown and any other id is
+# 0000000f0001 is still being scanned, 0000000f0002 is blocked by the scan, 0000000d0001 makes the Tender Service answer 503, 00000000-0000-4000-8000-0000000000ff is unknown and any other id is
 # a document of another purpose. Every name carries this run's tag, so the file owns its records.
 
 POST {{base_url}}/api/v1/trades
@@ -275,6 +275,28 @@ HTTP 503
 [Asserts]
 header "Content-Type" startsWith "application/problem+json"
 jsonpath "$.errorCode" == "DOCUMENT_CHECK_UNAVAILABLE"
+
+# A file is named once its malware scan is clean: a running scan answers 409, and a blocked file 422.
+POST {{base_url}}/api/v1/vendors
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+x-departments: {{dept_procurement}}:approver
+Idempotency-Key: {{newUuid}}
+{"name": "Create Scanning {{tag}}", "prequalification_document_ids": ["00000000-0000-4000-8000-0000000f0001"]}
+HTTP 409
+[Asserts]
+jsonpath "$.errorCode" == "DOCUMENT_SCAN_PENDING"
+jsonpath "$.document_version_ids[0]" == "00000000-0000-4000-8000-0000000f0001"
+
+POST {{base_url}}/api/v1/vendors
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+x-departments: {{dept_procurement}}:approver
+Idempotency-Key: {{newUuid}}
+{"name": "Create Unscannable {{tag}}", "prequalification_document_ids": ["00000000-0000-4000-8000-0000000f0002"]}
+HTTP 422
+[Asserts]
+jsonpath "$.errorCode" == "DOCUMENT_REFERENCE_INVALID"
 
 GET {{base_url}}/api/v1/vendors?name_prefix=Create%20Peer%20Down%20{{tag}}
 x-tenant-id: {{tenant}}

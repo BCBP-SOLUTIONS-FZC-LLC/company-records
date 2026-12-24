@@ -11,6 +11,7 @@ var (
 	DepartmentsUnavailable      = register("DEPARTMENTS_UNAVAILABLE", 503, true)
 	DocumentCheckUnavailable    = register("DOCUMENT_CHECK_UNAVAILABLE", 503, true)
 	DocumentReferenceInvalid    = register("DOCUMENT_REFERENCE_INVALID", 422, false)
+	DocumentScanPending         = register("DOCUMENT_SCAN_PENDING", 409, true)
 	EncryptionUnavailable       = register("ENCRYPTION_UNAVAILABLE", 503, true)
 	FreshAuthenticationRequired = register("FRESH_AUTHENTICATION_REQUIRED", 401, false)
 	IdempotencyKeyInFlight      = register("IDEMPOTENCY_KEY_IN_FLIGHT", 409, true)

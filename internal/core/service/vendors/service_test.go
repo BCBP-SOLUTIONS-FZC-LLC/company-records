@@ -469,6 +469,7 @@ func TestCreateWithADocumentThatFailsTheCheckWritesNothingAndReleasesTheKey(t *t
 	for name, failure := range map[string]error{
 		"refused":     errcode.New(errcode.DocumentReferenceInvalid, "").With("document_version_ids", []string{docA.String()}),
 		"unavailable": errcode.New(errcode.DocumentCheckUnavailable, ""),
+		"pending":     errcode.New(errcode.DocumentScanPending, "").With("document_version_ids", []string{docA.String()}),
 	} {
 		f := newFix(t)
 		f.departments()

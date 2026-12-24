@@ -584,7 +584,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: VENDOR_NAME_TAKEN, IDEMPOTENCY_KEY_IN_FLIGHT, TENANT_CLOSED
+          description: VENDOR_NAME_TAKEN, DOCUMENT_SCAN_PENDING, IDEMPOTENCY_KEY_IN_FLIGHT, TENANT_CLOSED
           content:
             application/problem+json:
               schema:
@@ -719,7 +719,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: VENDOR_NAME_TAKEN, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
+          description: VENDOR_NAME_TAKEN, DOCUMENT_SCAN_PENDING, OPTIMISTIC_LOCK_CONFLICT, TENANT_CLOSED
           content:
             application/problem+json:
               schema:
@@ -1400,7 +1400,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: IDEMPOTENCY_KEY_IN_FLIGHT, TENANT_CLOSED
+          description: DOCUMENT_SCAN_PENDING, IDEMPOTENCY_KEY_IN_FLIGHT, TENANT_CLOSED
           content:
             application/problem+json:
               schema:
@@ -1598,7 +1598,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: LIBRARY_ITEM_RETIRED, OPTIMISTIC_LOCK_CONFLICT, IDEMPOTENCY_KEY_IN_FLIGHT, TENANT_CLOSED
+          description: LIBRARY_ITEM_RETIRED, DOCUMENT_SCAN_PENDING, OPTIMISTIC_LOCK_CONFLICT, IDEMPOTENCY_KEY_IN_FLIGHT, TENANT_CLOSED
           content:
             application/problem+json:
               schema:

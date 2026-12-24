@@ -603,6 +603,8 @@ func TestLibraryWritesAnswerTheServiceError(t *testing.T) {
 	}{
 		{"a create of a validity that is missing", libraryPath, `{"kind":"policy","owning_department_id":"` + libDept.String() + `","title":"T"}`,
 			errcode.New(errcode.LibraryValidityRequired, ""), 422, "LIBRARY_VALIDITY_REQUIRED"},
+		{"a create naming a document still being scanned", libraryPath, `{"kind":"policy","owning_department_id":"` + libDept.String() + `","title":"T","review_by":"2031-01-01"}`,
+			errcode.New(errcode.DocumentScanPending, "").With("document_version_ids", []string{libDoc.String()}), 409, "DOCUMENT_SCAN_PENDING"},
 		{"a version at a stale number", itemPath + "/versions", `{"expected_version_no":1,"title":"T","review_by":"2031-01-01"}`,
 			errcode.New(errcode.OptimisticLockConflict, "").With("current_version_no", 3), 409, "OPTIMISTIC_LOCK_CONFLICT"},
 		{"a retire of a retired item", itemPath + "/retire", `{"expected_version_no":1}`, errcode.New(errcode.LibraryItemRetired, ""), 409, "LIBRARY_ITEM_RETIRED"},

@@ -1,7 +1,7 @@
 # POST /api/v1/library/items (LLD §4.8, §4.3): the main path for an approver, the idempotency key, a standing
 # qualification and its client, the documents an item names, and the schema and rule refusals. Document versions of the
 # Tender Service stub are library documents unless their id starts 0000000b (a vendor prequalification document),
-# 0000000c0001 is in quarantine, 0000000d0001 makes the Tender Service answer 503, 00000000-0000-4000-8000-0000000000de is
+# 0000000c0001 is in quarantine, 0000000e0001 is still being scanned, 0000000e0002 is infected, 0000000d0001 makes the Tender Service answer 503, 00000000-0000-4000-8000-0000000000de is
 # deleted and 00000000-0000-4000-8000-0000000000ff is unknown. Every title carries this run's tag, and the department is
 # this file's own.
 
@@ -302,6 +302,30 @@ Idempotency-Key: {{newUuid}}
 HTTP 503
 [Asserts]
 jsonpath "$.errorCode" == "DOCUMENT_CHECK_UNAVAILABLE"
+
+# A file is named once its malware scan is clean: a running scan answers 409, and a blocked file 422, which wins.
+POST {{base_url}}/api/v1/library/items
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+x-departments: {{dept}}:approver
+Idempotency-Key: {{newUuid}}
+{"kind": "policy", "owning_department_id": "{{dept}}", "title": "Create Scanning {{tag}}", "valid_until": "2100-01-01", "document_version_ids": ["00000000-0000-4000-8000-0000000e0001"]}
+HTTP 409
+[Asserts]
+jsonpath "$.errorCode" == "DOCUMENT_SCAN_PENDING"
+jsonpath "$.document_version_ids[0]" == "00000000-0000-4000-8000-0000000e0001"
+
+POST {{base_url}}/api/v1/library/items
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+x-departments: {{dept}}:approver
+Idempotency-Key: {{newUuid}}
+{"kind": "policy", "owning_department_id": "{{dept}}", "title": "Create Infected {{tag}}", "valid_until": "2100-01-01", "document_version_ids": ["00000000-0000-4000-8000-0000000e0001", "00000000-0000-4000-8000-0000000e0002"]}
+HTTP 422
+[Asserts]
+jsonpath "$.errorCode" == "DOCUMENT_REFERENCE_INVALID"
+jsonpath "$.document_version_ids" count == 1
+jsonpath "$.document_version_ids[0]" == "00000000-0000-4000-8000-0000000e0002"
 
 GET {{base_url}}/api/v1/library/items?department_id={{dept}}&title_prefix=Create%20Unknown
 x-tenant-id: {{tenant}}

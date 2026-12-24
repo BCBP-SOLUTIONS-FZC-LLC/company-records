@@ -30,6 +30,7 @@ All notable changes are listed here, newest first. Versions follow `VERSIONING.m
 
 ### Changed
 
+- LLD 0.4: a library item and a vendor's prequalification name a document only when its malware scan is clean. A scan that still runs answers `409 DOCUMENT_SCAN_PENDING` with the ids, and a file the scan blocked (`infected`, `unscannable` or `failed`) answers `422 DOCUMENT_REFERENCE_INVALID`, which wins when a request names both. A Tender Service answer with no scan state, or one the service does not know, answers `503 DOCUMENT_CHECK_UNAVAILABLE`. Refusals are counted under the reasons `scan_pending` and `scan_blocked`. **The Tender Service must answer `scan_state` (contract v0.8 §5.1) before this is deployed**, or every write that names a document answers `503`.
 - A client's packaging file name no longer takes `{tender_reference}`, as in the Tender Service: a Tender has no number of its own. A rule set that holds it answers `422 PACKAGING_RULES_INVALID`; `{client_reference}` stays.
 - platform-events v2.7.0. The request metric of the Audit Log calls is registered again; before, a different help text left `platform_dependency_request_seconds{dependency="auditlog"}` out of every scrape.
 - LLD 0.3: both fixes above, and a contact erasure re-applied by the restore repair is recorded with the service's actor and no person.

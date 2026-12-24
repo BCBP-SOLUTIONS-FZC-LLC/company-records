@@ -218,6 +218,24 @@ HTTP 503
 [Asserts]
 jsonpath "$.errorCode" == "DOCUMENT_CHECK_UNAVAILABLE"
 
+PATCH {{base_url}}/api/v1/vendors/{{vendor_id}}
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+x-departments: {{dept_procurement}}:approver
+{"record_version": 6, "prequalification_document_ids": ["00000000-0000-4000-8000-0000000f0001"]}
+HTTP 409
+[Asserts]
+jsonpath "$.errorCode" == "DOCUMENT_SCAN_PENDING"
+
+PATCH {{base_url}}/api/v1/vendors/{{vendor_id}}
+x-tenant-id: {{tenant}}
+x-user-id: {{plain_user}}
+x-departments: {{dept_procurement}}:approver
+{"record_version": 6, "prequalification_document_ids": ["00000000-0000-4000-8000-0000000f0002"]}
+HTTP 422
+[Asserts]
+jsonpath "$.errorCode" == "DOCUMENT_REFERENCE_INVALID"
+
 # Nothing of that changed the vendor.
 GET {{base_url}}/api/v1/vendors/{{vendor_id}}
 x-tenant-id: {{tenant}}
